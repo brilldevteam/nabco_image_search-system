@@ -1,0 +1,14 @@
+.page { min-height: calc(100vh - 66px); margin: 0; padding: 70px 20px; display: grid; place-items: start center; border: 0; border-radius: 0; background: radial-gradient(circle at 50% 0, rgba(185,242,39,.08), transparent 35%), #070a0c; }
+.card { width: min(480px, 100%); padding: 42px; border: 1px solid rgba(255,255,255,.09); border-radius: 16px; background: #0c1012; box-shadow: 0 30px 80px rgba(0,0,0,.35); }
+.icon { width: 48px; height: 48px; margin-bottom: 22px; display: grid; place-items: center; border: 1px solid rgba(185,242,39,.2); border-radius: 10px; color: #b9f227; background: rgba(185,242,39,.06); }
+.kicker { color: #b9f227; font-size: .68rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+.card h1 { margin: 9px 0; color: #f2f5f3; font-size: 2rem; font-weight: 500; letter-spacing: -.04em; }
+.card > p { color: #758087; font-size: .78rem; line-height: 1.65; }
+.card form { margin-top: 28px; display: grid; gap: 18px; }
+.card label { display: grid; gap: 8px; color: #aab2ae; font-size: .7rem; }
+.card input { min-height: 48px; padding: 0 13px; border: 1px solid rgba(255,255,255,.1); border-radius: 8px; outline: 0; color: #edf1ee; background: rgba(0,0,0,.25); }
+.card input:focus { border-color: rgba(185,242,39,.45); box-shadow: 0 0 0 3px rgba(185,242,39,.05); }
+.card button { min-height: 50px; display: flex; align-items: center; justify-content: center; gap: 8px; border: 0; border-radius: 8px; color: #101506; background: #b9f227; font-weight: 700; cursor: pointer; }
+.card button:disabled { opacity: .6; }
+.error { padding: 11px; border: 1px solid rgba(248,113,113,.2); border-radius: 7px; color: #fca5a5; background: rgba(127,29,29,.12); font-size: .72rem; }
+@media (max-width: 520px) { .page { padding: 35px 14px; } .card { padding: 30px 22px; } }

@@ -1,0 +1,24 @@
+# Web API
+fastapi==0.104.1
+uvicorn==0.24.0
+python-multipart==0.0.30
+
+# PostgreSQL
+sqlalchemy==2.0.50
+asyncpg==0.31.0
+
+# Configuration and validation
+pydantic==2.13.4
+pydantic-settings==2.14.1
+python-dotenv==1.2.2
+argon2-cffi==25.1.0
+
+# Image processing and CLIP
+pillow==10.0.0
+numpy==1.26.4
+torch==2.2.1
+torchvision==0.17.1
+transformers==4.35.2
+
+# Compatibility
+typing-extensions==4.15.0

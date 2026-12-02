@@ -1,41 +1,15 @@
-# Environment and secrets
 .env
 .env.*
 !.env.example
+venv/
+.venv/
+node_modules/
+.next/
+__pycache__/
+*.pyc
+uploads/
+*.log
+*.sql
 *.pem
 *.key
 *.crt
-
-# Dependencies
-node_modules/
-vendor/
-__pycache__/
-venv/
-.venv/
-
-# Logs
-*.log
-logs/
-storage/logs/
-
-# Cache and temporary files
-.cache/
-tmp/
-temp/
-bootstrap/cache/*.php
-
-# Databases and backups
-*.sql
-*.sqlite
-*.sqlite3
-*.db
-*.zip
-*.tar
-*.tar.gz
-backups/
-
-# IDE and operating system
-.vscode/
-.idea/
-.DS_Store
-Thumbs.db

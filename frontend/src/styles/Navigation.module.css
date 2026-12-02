@@ -1,0 +1,230 @@
+.navbar {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(7, 10, 12, 0.88);
+  backdrop-filter: blur(18px);
+}
+
+.container {
+  width: min(1240px, 100%);
+  min-height: 66px;
+  margin: 0 auto;
+  padding: 0 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 28px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  text-decoration: none;
+  transition: opacity 180ms ease;
+}
+
+.brand:hover {
+  opacity: 0.72;
+}
+
+.logoImage {
+  width: auto;
+  height: 34px;
+  object-fit: contain;
+}
+
+.navLinks {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.navLink {
+  padding: 8px 11px;
+  display: flex;
+  align-items: center;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  color: #818b91;
+  text-decoration: none;
+  font-size: 0.73rem;
+  font-weight: 500;
+  transition: 160ms ease;
+}
+
+.navLink:hover {
+  color: #d8dedb;
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.navLink.active {
+  color: #b9f227;
+  background: rgba(185, 242, 39, 0.055);
+  border-color: rgba(185, 242, 39, 0.1);
+}
+
+.navCta {
+  min-height: 34px;
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  flex-shrink: 0;
+  border: 1px solid #b9f227;
+  border-radius: 6px;
+  color: #111508;
+  background: #b9f227;
+  text-decoration: none;
+  font-size: 0.7rem;
+  font-weight: 700;
+  transition: 160ms ease;
+}
+
+.navCta:hover {
+  transform: translateY(-1px);
+  background: #d5ff70;
+}
+
+.navCta .material-symbols-outlined {
+  font-size: 15px;
+}
+
+.userControls {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.userAvatar {
+  width: 31px;
+  height: 31px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  border: 1px solid rgba(185, 242, 39, 0.18);
+  border-radius: 8px;
+  color: #b9f227;
+  background: rgba(185, 242, 39, 0.055);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.userIdentity {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.userIdentity strong {
+  max-width: 130px;
+  overflow: hidden;
+  color: #d8dedb;
+  font-size: 0.68rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.userIdentity small {
+  color: #596269;
+  font-size: 0.57rem;
+  text-transform: capitalize;
+}
+
+.logoutButton {
+  width: 31px;
+  height: 31px;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 7px;
+  color: #707a80;
+  background: rgba(255, 255, 255, 0.025);
+  cursor: pointer;
+  transition: 160ms ease;
+}
+
+.accountButton {
+  width: 31px;
+  height: 31px;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 7px;
+  color: #707a80;
+  background: rgba(255, 255, 255, 0.025);
+  text-decoration: none;
+}
+
+.accountButton:hover {
+  color: #b9f227;
+  border-color: rgba(185, 242, 39, 0.18);
+}
+
+.accountButton .material-symbols-outlined {
+  font-size: 16px;
+}
+
+.logoutButton:hover {
+  color: #fca5a5;
+  border-color: rgba(248, 113, 113, 0.2);
+}
+
+.logoutButton .material-symbols-outlined {
+  font-size: 16px;
+}
+
+@media (max-width: 860px) {
+  .container {
+    min-height: auto;
+    padding: 10px 16px;
+    flex-wrap: wrap;
+    gap: 10px 16px;
+  }
+
+  .logoImage {
+    height: 30px;
+  }
+
+  .navLinks {
+    order: 3;
+    width: 100%;
+    justify-content: flex-start;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .navLinks::-webkit-scrollbar {
+    display: none;
+  }
+
+  .navLink {
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 480px) {
+  .navCta {
+    font-size: 0;
+    width: 35px;
+    padding: 0;
+  }
+
+  .navCta .material-symbols-outlined {
+    font-size: 17px;
+  }
+
+  .userIdentity {
+    display: none;
+  }
+}

@@ -1,0 +1,355 @@
+.page {
+  position: relative;
+  min-height: 100vh;
+  margin: 0 !important;
+  padding: 0 !important;
+  display: grid;
+  grid-template-columns: 1.08fr 0.92fr;
+  overflow: hidden;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: #070a0c !important;
+}
+
+.ambientGlow {
+  position: absolute;
+  left: 20%;
+  top: -300px;
+  width: 900px;
+  height: 700px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(185, 242, 39, 0.12), transparent 63%);
+  pointer-events: none;
+}
+
+.brandPanel,
+.loginPanel {
+  position: relative;
+  z-index: 1;
+}
+
+.brandPanel {
+  padding: 70px clamp(42px, 7vw, 110px);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  border-right: 1px solid rgba(255, 255, 255, 0.07);
+  background:
+    linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+  background-size: 52px 52px;
+}
+
+.brandPanel > img {
+  width: 165px;
+  height: auto;
+}
+
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #b9f227;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.eyebrow i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #b9f227;
+  box-shadow: 0 0 12px rgba(185, 242, 39, 0.7);
+}
+
+.brandPanel h1 {
+  max-width: none;
+  margin: 20px 0;
+  color: #f1f4f2;
+  font-size: clamp(3rem, 4vw, 4.7rem);
+  font-weight: 500;
+  letter-spacing: -0.065em;
+  line-height: 0.95;
+}
+
+.headingLine {
+  display: block;
+  white-space: nowrap;
+}
+
+.brandPanel h1 em {
+  color: #b9f227;
+  font-style: italic;
+  font-weight: 500;
+}
+
+.brandPanel p {
+  max-width: 600px;
+  color: #818c92;
+  font-size: 0.9rem;
+  line-height: 1.75;
+}
+
+.featureList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.featureList > span {
+  padding: 9px 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 7px;
+  color: #7f8a90;
+  background: rgba(255, 255, 255, 0.025);
+  font-size: 0.65rem;
+}
+
+.featureList .material-symbols-outlined {
+  color: #a3b07e;
+  font-size: 16px;
+}
+
+.loginPanel {
+  padding: 40px;
+  display: grid;
+  place-items: center;
+}
+
+.loginCard {
+  width: min(430px, 100%);
+  padding: 38px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 14px;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0.015));
+  box-shadow: 0 35px 90px rgba(0, 0, 0, 0.4);
+}
+
+.cardIcon {
+  width: 46px;
+  height: 46px;
+  margin-bottom: 24px;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(185, 242, 39, 0.18);
+  border-radius: 10px;
+  color: #b9f227;
+  background: rgba(185, 242, 39, 0.055);
+}
+
+.cardIcon .material-symbols-outlined {
+  font-size: 23px;
+}
+
+.cardKicker {
+  color: #b9f227;
+  font-size: 0.67rem;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.loginCard h2 {
+  margin: 8px 0;
+  color: #eef2ef;
+  font-size: 2rem;
+  font-weight: 500;
+  letter-spacing: -0.04em;
+}
+
+.cardDescription {
+  color: #727d84 !important;
+  font-size: 0.78rem;
+}
+
+.form {
+  margin-top: 30px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.form label {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.form label > span {
+  color: #a7b0ac;
+  font-size: 0.7rem;
+  font-weight: 500;
+}
+
+.inputShell {
+  min-height: 48px;
+  padding: 0 13px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.22);
+  transition: 160ms ease;
+}
+
+.inputShell:focus-within {
+  border-color: rgba(185, 242, 39, 0.45);
+  box-shadow: 0 0 0 3px rgba(185, 242, 39, 0.055);
+}
+
+.inputShell > .material-symbols-outlined {
+  color: #687279;
+  font-size: 18px;
+}
+
+.inputShell input {
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  outline: 0;
+  color: #e8ece9;
+  background: transparent;
+  font: inherit;
+  font-size: 0.78rem;
+}
+
+.inputShell input::placeholder {
+  color: #41494e;
+}
+
+.passwordToggle {
+  padding: 3px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  color: #687279;
+  background: transparent;
+  cursor: pointer;
+}
+
+.passwordToggle .material-symbols-outlined {
+  font-size: 18px;
+}
+
+.error {
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid rgba(248, 113, 113, 0.2);
+  border-radius: 7px;
+  color: #fca5a5;
+  background: rgba(127, 29, 29, 0.13);
+  font-size: 0.7rem;
+}
+
+.error .material-symbols-outlined {
+  font-size: 17px;
+}
+
+.submitButton {
+  min-height: 50px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  border: 1px solid #b9f227;
+  border-radius: 8px;
+  color: #111507;
+  background: #b9f227;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: 160ms ease;
+}
+
+.submitButton:hover:not(:disabled) {
+  transform: translateY(-1px);
+  background: #d4ff6c;
+}
+
+.submitButton:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.submitButton .material-symbols-outlined {
+  font-size: 17px;
+}
+
+.spinner {
+  animation: spin 900ms linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.securityNote {
+  margin-top: 22px;
+  padding-top: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  color: #505b61;
+  font-size: 0.63rem;
+}
+
+.securityNote .material-symbols-outlined {
+  font-size: 15px;
+}
+
+@media (max-width: 900px) {
+  .page {
+    grid-template-columns: 1fr;
+  }
+
+  .brandPanel {
+    min-height: 500px;
+    padding: 45px 30px;
+    border-right: 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  }
+
+  .brandPanel h1 {
+    font-size: clamp(3rem, 9vw, 4.7rem);
+  }
+
+  .loginPanel {
+    padding: 70px 20px;
+  }
+}
+
+@media (max-width: 520px) {
+  .brandPanel {
+    min-height: 450px;
+    padding: 32px 20px;
+  }
+
+  .brandPanel h1 {
+    font-size: clamp(2.7rem, 13vw, 3.25rem);
+  }
+
+  .headingLine {
+    white-space: normal;
+  }
+
+  .featureList {
+    display: none;
+  }
+
+  .loginCard {
+    padding: 28px 22px;
+  }
+}
