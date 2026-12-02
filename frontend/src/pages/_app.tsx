@@ -1,6 +1,7 @@
 import "material-symbols/outlined.css";
 import "../styles/globals.css";
 import type { AppProps } from "next/app";
+import Head from "next/head";
 import { useRouter } from "next/router";
 import Navigation from "@/components/Navigation";
 import { AuthProvider } from "@/lib/auth";
@@ -29,6 +30,14 @@ export default function App({ Component, pageProps }: AppProps) {
 
   return (
     <AuthProvider>
+      <Head>
+        <title>NABCO Image Search</title>
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta name="theme-color" content="#0b0e10" />
+        <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+        <link rel="icon" href="/favicon.ico" sizes="48x48" />
+        <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+      </Head>
       <AccountGate>
         {showNavigation && <Navigation />}
         <Component {...pageProps} />

@@ -1,321 +1,414 @@
 "use client";
 
-import { useState, useRef } from "react";
+import Link from "next/link";
+import { useEffect, useId, useRef, useState } from "react";
 import { uploadProduct, UploadResponse } from "@/lib/api";
 import styles from "@/styles/Upload.module.css";
 
+const ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+const MAX_BYTES = 10 * 1024 * 1024;
+
+type Fields = {
+  productName: string;
+  brand: string;
+  sku: string;
+  price: string;
+  productDate: string;
+  description: string;
+};
+
+const EMPTY_FIELDS: Fields = {
+  productName: "",
+  brand: "",
+  sku: "",
+  price: "",
+  productDate: "",
+  description: "",
+};
+
+type Saved = {
+  response: UploadResponse;
+  previewUrl: string;
+  name: string;
+  sku: string;
+};
+
+function formatSize(bytes: number) {
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export default function UploadPage() {
-  const [file, setFile] = useState<File | null>(null);
-  const [preview, setPreview] = useState<string>("");
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string>("");
-  const [success, setSuccess] = useState<UploadResponse | null>(null);
-
-  // Form fields
-  const [sku, setSku] = useState("");
-  const [brand, setBrand] = useState("");
-  const [productName, setProductName] = useState("");
-  const [productDate, setProductDate] = useState("");
-  const [description, setDescription] = useState("");
-  const [price, setPrice] = useState<number | "">();
-
+  const uid = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Handle file change
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0];
-    if (f) {
-      if (!f.type.startsWith("image/")) {
-        setError("Please select an image file");
-        return;
-      }
+  const [file, setFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState("");
+  const [dragging, setDragging] = useState(false);
+  const [fields, setFields] = useState<Fields>(EMPTY_FIELDS);
+  const [fileError, setFileError] = useState("");
+  const [priceError, setPriceError] = useState("");
+  const [submitError, setSubmitError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [saved, setSaved] = useState<Saved | null>(null);
 
-      if (f.size > 10 * 1024 * 1024) {
-        setError("File size must be less than 10MB");
-        return;
-      }
+  // Object URLs are released by hand (see revoke) and once more on unmount.
+  const liveUrls = useRef<Set<string>>(new Set());
+  const track = (url: string) => {
+    liveUrls.current.add(url);
+    return url;
+  };
+  const revoke = (url: string) => {
+    if (!url) return;
+    URL.revokeObjectURL(url);
+    liveUrls.current.delete(url);
+  };
+  useEffect(() => {
+    const urls = liveUrls.current;
+    return () => {
+      urls.forEach((url) => URL.revokeObjectURL(url));
+      urls.clear();
+    };
+  }, []);
 
-      setFile(f);
-      setError("");
-
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setPreview(reader.result as string);
-      };
-      reader.readAsDataURL(f);
-    }
+  const setField = (key: keyof Fields, value: string) => {
+    setFields((current) => ({ ...current, [key]: value }));
+    if (key === "price") setPriceError("");
   };
 
-  // Handle upload
-  const handleUpload = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const acceptFile = (next: File | undefined) => {
+    if (!next) return;
+    if (!ACCEPTED_TYPES.includes(next.type)) {
+      setFileError("Use a JPEG, PNG, WebP or GIF image.");
+      return;
+    }
+    if (next.size > MAX_BYTES) {
+      setFileError(`That file is ${formatSize(next.size)}. The limit is 10 MB.`);
+      return;
+    }
+    setFileError("");
+    setSubmitError("");
+    if (saved) revoke(saved.previewUrl);
+    setSaved(null);
+    revoke(previewUrl);
+    setFile(next);
+    setPreviewUrl(track(URL.createObjectURL(next)));
+  };
 
-    if (!file) {
-      setError("Please select an image");
+  const removeFile = () => {
+    revoke(previewUrl);
+    setFile(null);
+    setPreviewUrl("");
+    setFileError("");
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
+  const resetAll = () => {
+    removeFile();
+    setFields(EMPTY_FIELDS);
+    setPriceError("");
+    setSubmitError("");
+    if (saved) revoke(saved.previewUrl);
+    setSaved(null);
+  };
+
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!file || loading) return;
+
+    const priceValue = fields.price.trim();
+    if (priceValue && (Number.isNaN(Number(priceValue)) || Number(priceValue) < 0)) {
+      setPriceError("Enter a price of 0 or more.");
       return;
     }
 
     setLoading(true);
-    setError("");
-    setSuccess(null);
+    setSubmitError("");
+    if (saved) revoke(saved.previewUrl);
+    setSaved(null);
 
     try {
       const response = await uploadProduct(file, {
-        sku: sku || undefined,
-        brand: brand || undefined,
-        product_name: productName || undefined,
-        product_date: productDate || undefined,
-        description: description || undefined,
-        price: price ? Number(price) : undefined,
+        sku: fields.sku.trim() || undefined,
+        brand: fields.brand.trim() || undefined,
+        product_name: fields.productName.trim() || undefined,
+        product_date: fields.productDate || undefined,
+        description: fields.description.trim() || undefined,
+        price: priceValue ? Number(priceValue) : undefined,
       });
 
-      setSuccess(response);
-
-      // Reset form
+      // Keep the preview URL alive for the confirmation card.
+      setSaved({
+        response,
+        previewUrl,
+        name: fields.productName.trim() || file.name,
+        sku: fields.sku.trim(),
+      });
       setFile(null);
-      setPreview("");
-      setSku("");
-      setBrand("");
-      setProductName("");
-      setProductDate("");
-      setDescription("");
-      setPrice("");
+      setPreviewUrl("");
+      setFields(EMPTY_FIELDS);
       if (fileInputRef.current) fileInputRef.current.value = "";
     } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : "Upload failed";
-      console.error("Upload error:", err);
-      setError(errorMessage);
+      setSubmitError(
+        err instanceof Error
+          ? `${err.message}. Check the details and try again.`
+          : "The upload failed. Try again.",
+      );
     } finally {
       setLoading(false);
     }
   };
 
-  const handleClear = () => {
-    setFile(null);
-    setPreview("");
-    setSku("");
-    setBrand("");
-    setProductName("");
-    setProductDate("");
-    setDescription("");
-    setPrice("");
-    setSuccess(null);
-    setError("");
-    if (fileInputRef.current) fileInputRef.current.value = "";
-  };
+  const hasInput = Boolean(file) || Object.values(fields).some((value) => value !== "");
 
   return (
-    <div className={styles.container}>
-      {/* Header */}
-      <div className={styles.header}>
-        <h1 className={styles.title}>📤 Upload Product</h1>
-        <p className={styles.subtitle}>
-          Add new product images to the search index
-        </p>
-      </div>
+    <div className={styles.page}>
+      <div className={styles.container}>
+        <header className={styles.header}>
+          <p className={styles.eyebrow}>Catalog</p>
+          <h1 className={styles.title}>Add a product</h1>
+          <p className={styles.subtitle}>
+            Upload one photo. We read it, index it for visual search and add it to the catalog.
+          </p>
+        </header>
 
-      <div className={styles.content}>
-        {/* Upload Form */}
-        <form onSubmit={handleUpload} className={styles.form}>
-          {/* Image Upload */}
-          <div className={styles.formGroup}>
-            <label className={styles.label}>Product Image *</label>
-            <div
-              className={styles.dropZone}
-              onClick={() => fileInputRef.current?.click()}
-              onDragOver={(e) => {
-                e.preventDefault();
-                e.currentTarget.classList.add(styles.dragActive);
-              }}
-              onDragLeave={(e) => {
-                e.currentTarget.classList.remove(styles.dragActive);
-              }}
-              onDrop={(e) => {
-                e.preventDefault();
-                e.currentTarget.classList.remove(styles.dragActive);
-                const files = e.dataTransfer.files;
-                if (files.length > 0) {
-                  const event = {
-                    target: { files },
-                  } as unknown as React.ChangeEvent<HTMLInputElement>;
-                  handleFileChange(event);
-                }
-              }}
-            >
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                onChange={handleFileChange}
-                style={{ display: "none" }}
-              />
+        <form className={styles.workspace} onSubmit={handleSubmit} noValidate>
+          {/* Photo */}
+          <section className={styles.photoCol} aria-labelledby={`${uid}-photo`}>
+            <h2 id={`${uid}-photo`} className={styles.sectionLabel}>
+              Photo
+            </h2>
 
-              {preview ? (
-                <div className={styles.previewContainer}>
-                  <img src={preview} alt="Preview" className={styles.preview} />
-                  <p className={styles.uploadedFile}>{file?.name}</p>
-                </div>
-              ) : (
-                <div className={styles.uploadPrompt}>
-                  <div style={{ fontSize: "2.5rem" }}>🖼️</div>
-                  <p>Drag image here or click to browse</p>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Product Details */}
-          <div className={styles.detailsGrid}>
-            <div className={styles.formGroup}>
-              <label className={styles.label}>Product Name</label>
-              <input
-                type="text"
-                value={productName}
-                onChange={(e) => setProductName(e.target.value)}
-                placeholder="e.g., Summer Dress"
-                className={styles.input}
-              />
-            </div>
-
-            <div className={styles.formGroup}>
-              <label className={styles.label}>Brand</label>
-              <input
-                type="text"
-                value={brand}
-                onChange={(e) => setBrand(e.target.value)}
-                placeholder="e.g., ACME"
-                className={styles.input}
-              />
-            </div>
-
-            <div className={styles.formGroup}>
-              <label className={styles.label}>SKU</label>
-              <input
-                type="text"
-                value={sku}
-                onChange={(e) => setSku(e.target.value)}
-                placeholder="e.g., SKU-12345"
-                className={styles.input}
-              />
-            </div>
-
-            <div className={styles.formGroup}>
-              <label className={styles.label}>Price (QAR)</label>
-              <input
-                type="number"
-                value={price}
-                onChange={(e) =>
-                  setPrice(e.target.value ? parseFloat(e.target.value) : "")
-                }
-                placeholder="99.99"
-                step="0.01"
-                min="0"
-                className={styles.input}
-              />
-            </div>
-
-            <div className={styles.formGroup}>
-              <label className={styles.label}>Product Date</label>
-              <input
-                type="date"
-                value={productDate}
-                onChange={(e) => setProductDate(e.target.value)}
-                className={styles.input}
-              />
-            </div>
-          </div>
-
-          {/* Description */}
-          <div className={styles.formGroup}>
-            <label className={styles.label}>Description</label>
-            <textarea
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Product description..."
-              rows={4}
-              className={styles.textarea}
+            <input
+              ref={fileInputRef}
+              id={`${uid}-file`}
+              type="file"
+              accept={ACCEPTED_TYPES.join(",")}
+              className={styles.fileInput}
+              onChange={(event) => acceptFile(event.target.files?.[0])}
             />
-          </div>
 
-          {/* Error */}
-          {error && <div className={styles.error}>⚠️ {error}</div>}
-
-          {/* Success */}
-          {success && (
-            <div className={styles.success}>
-              ✅ Product uploaded successfully!
-              <p className={styles.successDetails}>
-                Embedding computed:{" "}
-                {success.product.embedding_computed ? "Yes" : "No"} | Dimension:{" "}
-                {success.product.embedding_dimension}D
-              </p>
-            </div>
-          )}
-
-          {/* Buttons */}
-          <div className={styles.buttonGroup}>
-            <button
-              type="submit"
-              className={`${styles.button} ${styles.uploadBtn}`}
-              disabled={!file || loading}
-            >
-              {loading ? <><span className="material-symbols-outlined">hourglass_empty</span> Uploading...</> : <><span className="material-symbols-outlined">upload</span> Upload Product</>}
-            </button>
-            {file && (
-              <button
-                type="button"
-                className={`${styles.button} ${styles.clearBtn}`}
-                onClick={handleClear}
+            {previewUrl && file ? (
+              <div className={styles.previewCard}>
+                <div className={styles.previewFrame}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={previewUrl} alt={`Preview of ${file.name}`} className={styles.previewImg} />
+                </div>
+                <div className={styles.fileRow}>
+                  <div className={styles.fileMeta}>
+                    <span className={styles.fileName} title={file.name}>
+                      {file.name}
+                    </span>
+                    <span className={styles.fileSize}>{formatSize(file.size)}</span>
+                  </div>
+                  <div className={styles.fileActions}>
+                    <button
+                      type="button"
+                      className={styles.linkBtn}
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      Replace
+                    </button>
+                    <button type="button" className={styles.linkBtn} onClick={removeFile}>
+                      Remove
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <label
+                htmlFor={`${uid}-file`}
+                className={`${styles.dropZone} ${dragging ? styles.dragActive : ""} ${
+                  fileError ? styles.dropError : ""
+                }`}
+                onDragOver={(event) => {
+                  event.preventDefault();
+                  setDragging(true);
+                }}
+                onDragLeave={() => setDragging(false)}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  setDragging(false);
+                  acceptFile(event.dataTransfer.files?.[0]);
+                }}
               >
-                <span className="material-symbols-outlined">close</span> Clear
-              </button>
+                <span className={`material-symbols-outlined ${styles.dropIcon}`} aria-hidden="true">
+                  add_photo_alternate
+                </span>
+                <span className={styles.dropTitle}>
+                  Drop a photo here, or <span className={styles.dropBrowse}>browse</span>
+                </span>
+                <span className={styles.dropHint}>JPEG, PNG, WebP or GIF, up to 10 MB</span>
+              </label>
+            )}
+
+            {fileError && (
+              <p className={styles.fieldError} role="alert">
+                {fileError}
+              </p>
+            )}
+          </section>
+
+          {/* Details */}
+          <section className={styles.detailsCol} aria-labelledby={`${uid}-details`}>
+            <h2 id={`${uid}-details`} className={styles.sectionLabel}>
+              Details
+            </h2>
+
+            <div className={styles.fieldGrid}>
+              <div className={`${styles.field} ${styles.span2}`}>
+                <label htmlFor={`${uid}-name`}>Product name</label>
+                <input
+                  id={`${uid}-name`}
+                  type="text"
+                  value={fields.productName}
+                  onChange={(event) => setField("productName", event.target.value)}
+                  placeholder="Oak dining chair"
+                  autoComplete="off"
+                />
+              </div>
+
+              <div className={styles.field}>
+                <label htmlFor={`${uid}-brand`}>Brand</label>
+                <input
+                  id={`${uid}-brand`}
+                  type="text"
+                  value={fields.brand}
+                  onChange={(event) => setField("brand", event.target.value)}
+                  placeholder="Hartwell"
+                  autoComplete="off"
+                />
+              </div>
+
+              <div className={styles.field}>
+                <label htmlFor={`${uid}-sku`}>SKU</label>
+                <input
+                  id={`${uid}-sku`}
+                  type="text"
+                  value={fields.sku}
+                  onChange={(event) => setField("sku", event.target.value)}
+                  placeholder="CH-20417"
+                  autoComplete="off"
+                  className={styles.mono}
+                />
+              </div>
+
+              <div className={styles.field}>
+                <label htmlFor={`${uid}-price`}>Price</label>
+                <div className={`${styles.affix} ${priceError ? styles.affixError : ""}`}>
+                  <span className={styles.affixText}>QAR</span>
+                  <input
+                    id={`${uid}-price`}
+                    type="text"
+                    inputMode="decimal"
+                    value={fields.price}
+                    onChange={(event) => setField("price", event.target.value)}
+                    placeholder="349.00"
+                    autoComplete="off"
+                    aria-invalid={Boolean(priceError)}
+                    aria-describedby={priceError ? `${uid}-price-err` : undefined}
+                    className={styles.mono}
+                  />
+                </div>
+                {priceError && (
+                  <p id={`${uid}-price-err`} className={styles.fieldError} role="alert">
+                    {priceError}
+                  </p>
+                )}
+              </div>
+
+              <div className={styles.field}>
+                <label htmlFor={`${uid}-date`}>Product date</label>
+                <input
+                  id={`${uid}-date`}
+                  type="date"
+                  value={fields.productDate}
+                  onChange={(event) => setField("productDate", event.target.value)}
+                />
+              </div>
+
+              <div className={`${styles.field} ${styles.span2}`}>
+                <label htmlFor={`${uid}-desc`}>
+                  Description <span className={styles.optional}>Optional</span>
+                </label>
+                <textarea
+                  id={`${uid}-desc`}
+                  value={fields.description}
+                  onChange={(event) => setField("description", event.target.value)}
+                  placeholder="Materials, dimensions, finish"
+                  rows={4}
+                />
+              </div>
+            </div>
+
+            <p className={styles.note}>
+              Only the photo is required. Name, brand and SKU make the product easier to find
+              later.
+            </p>
+          </section>
+
+          {/* Status messages */}
+          <div className={styles.statusRow} aria-live="polite">
+            {submitError && (
+              <div className={styles.errorBanner} role="alert">
+                <span className="material-symbols-outlined" aria-hidden="true">
+                  error
+                </span>
+                <span>{submitError}</span>
+              </div>
+            )}
+
+            {loading && (
+              <div className={styles.progress}>
+                <div className={styles.progressBar} aria-hidden="true" />
+                <span>Saving the photo and reading it for search. This takes a few seconds.</span>
+              </div>
+            )}
+
+            {saved && !loading && (
+              <div className={styles.savedCard}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={saved.previewUrl} alt="" className={styles.savedThumb} />
+                <div className={styles.savedBody}>
+                  <p className={styles.savedTitle}>{saved.name} is in the catalog</p>
+                  <p className={styles.savedMeta}>
+                    {saved.sku ? `${saved.sku} · ` : ""}
+                    {saved.response.product.embedding_computed
+                      ? "Ready for visual search"
+                      : "Saved, but not yet searchable"}
+                  </p>
+                </div>
+                <div className={styles.savedActions}>
+                  <Link href="/search" className={styles.linkBtn}>
+                    Try a search
+                  </Link>
+                </div>
+              </div>
             )}
           </div>
+
+          {/* Action bar */}
+          <div className={styles.actionBar}>
+            <p className={styles.actionHint}>
+              {file ? "Ready to add." : "Choose a photo to continue."}
+            </p>
+            <div className={styles.actionButtons}>
+              {hasInput && (
+                <button
+                  type="button"
+                  className={styles.secondaryBtn}
+                  onClick={resetAll}
+                  disabled={loading}
+                >
+                  Clear
+                </button>
+              )}
+              <button type="submit" className={styles.primaryBtn} disabled={!file || loading}>
+                {loading ? "Adding product" : "Add product"}
+              </button>
+            </div>
+          </div>
         </form>
-
-        {/* Info Panel */}
-        <div className={styles.infoPanel}>
-          <h3 className={styles.infoPanelTitle}><span className="material-symbols-outlined">info</span> Upload Information</h3>
-
-          <div className={styles.infoSection}>
-            <h4>Supported Formats</h4>
-            <p>JPEG, PNG, WebP, GIF</p>
-          </div>
-
-          <div className={styles.infoSection}>
-            <h4>File Size</h4>
-            <p>Maximum 10MB</p>
-          </div>
-
-          <div className={styles.infoSection}>
-            <h4>What Happens</h4>
-            <ul>
-              <li>Image saved to local application storage</li>
-              <li>CLIP model computes 512-dim embedding</li>
-              <li>Embedding stored in PostgreSQL</li>
-              <li>Product indexed for similarity search</li>
-            </ul>
-          </div>
-
-          <div className={styles.infoSection}>
-            <h4>Features</h4>
-            <ul>
-              <li>Automatic embedding generation</li>
-              <li>Semantic similarity search</li>
-              <li>Metadata indexing</li>
-              <li>Full-text search support</li>
-            </ul>
-          </div>
-
-          <div className={styles.infoSection}>
-            <h4>Performance</h4>
-            <ul>
-              <li>Upload: ~1-2 seconds</li>
-              <li>Embedding: ~1-2 seconds</li>
-              <li>Search: ~100-500ms</li>
-            </ul>
-          </div>
-        </div>
       </div>
     </div>
   );
