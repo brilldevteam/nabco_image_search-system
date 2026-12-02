@@ -121,7 +121,14 @@ export async function uploadProduct(
   });
 
   if (!response.ok) {
-    throw new Error(`Upload failed: ${response.statusText}`);
+    let detail = response.statusText;
+    try {
+      const body = await response.json();
+      if (typeof body?.detail === "string") detail = body.detail;
+    } catch {
+      // The server did not send JSON; keep the status text.
+    }
+    throw new Error(detail.startsWith("Upload failed") ? detail : `Upload failed: ${detail}`);
   }
 
   return await response.json();

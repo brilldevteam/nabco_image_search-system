@@ -11,6 +11,7 @@
     "lint:fix": "eslint . --fix"
   },
   "dependencies": {
+    "jszip": "^3.10.1",
     "material-symbols": "^0.45.9",
     "next": "16.2.12",
     "react": "19.2.8",

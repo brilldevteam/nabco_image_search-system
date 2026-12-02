@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Head from "next/head";
 import { useRouter } from "next/router";
+import BulkImportModal from "@/components/BulkImportModal";
 import Modal from "@/components/Modal";
 import ProductModal from "@/components/ProductModal";
 import { deleteProduct, listProducts, Product } from "@/lib/api";
@@ -53,6 +54,7 @@ export default function CatalogPage() {
   const [view, setView] = useState<ViewMode>("grid");
 
   const [addOpen, setAddOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [editing, setEditing] = useState<Product | null>(null);
   const [deleting, setDeleting] = useState<Product | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
@@ -224,12 +226,20 @@ export default function CatalogPage() {
             <p className={styles.subtitle}>{countLabel}</p>
           </div>
           {canManage && (
-            <button type="button" className={styles.primaryBtn} onClick={() => setAddOpen(true)}>
-              <span className="material-symbols-outlined" aria-hidden="true">
-                add
-              </span>
-              Add product
-            </button>
+            <div className={styles.headerActions}>
+              <button type="button" className={styles.secondaryBtn} onClick={() => setImportOpen(true)}>
+                <span className="material-symbols-outlined" aria-hidden="true">
+                  upload_file
+                </span>
+                Import
+              </button>
+              <button type="button" className={styles.primaryBtn} onClick={() => setAddOpen(true)}>
+                <span className="material-symbols-outlined" aria-hidden="true">
+                  add
+                </span>
+                Add product
+              </button>
+            </div>
           )}
         </header>
 
@@ -542,6 +552,18 @@ export default function CatalogPage() {
           </div>
         )}
       </div>
+
+      {/* Bulk import */}
+      <BulkImportModal
+        open={importOpen}
+        existing={products}
+        onClose={() => setImportOpen(false)}
+        onImported={(count) => {
+          setImportOpen(false);
+          showToast(`${count} ${count === 1 ? "product" : "products"} imported`);
+          void loadProducts();
+        }}
+      />
 
       {/* Add and edit */}
       <ProductModal open={showAdd} onClose={closeAdd} onSaved={handleSaved} />

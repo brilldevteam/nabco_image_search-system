@@ -49,6 +49,16 @@
   font-variant-numeric: tabular-nums;
 }
 
+.headerActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.secondaryBtn .material-symbols-outlined {
+  font-size: 18px;
+}
+
 /* Buttons */
 .primaryBtn,
 .secondaryBtn,

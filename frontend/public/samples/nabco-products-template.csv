@@ -1,0 +1,2 @@
+﻿image_file,product_name,brand,sku,price,product_date,description
+images/example-chair.jpg,Example chair,Example brand,EX-0001,199.00,2026-12-01,"Short description, commas are fine inside quotes"

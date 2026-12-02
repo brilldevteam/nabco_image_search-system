@@ -1,0 +1,202 @@
+.choose {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.fileInput {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.dropZone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 190px;
+  padding: 24px;
+  text-align: center;
+  cursor: pointer;
+  background: var(--surface-2);
+  border: 1.5px dashed var(--line-strong);
+  border-radius: var(--r-lg);
+  transition:
+    border-color 0.2s ease,
+    background-color 0.2s ease;
+}
+
+.dropZone:hover {
+  border-color: #84cc16;
+}
+
+.fileInput:focus-visible + .dropZone {
+  outline: 2px solid #65a30d;
+  outline-offset: 3px;
+}
+
+.dragActive {
+  border-color: #65a30d;
+  background: var(--brand-soft);
+}
+
+.dropError {
+  border-color: var(--danger);
+}
+
+.dropIcon {
+  margin-bottom: 4px;
+  font-size: 38px;
+  color: var(--faint);
+}
+
+.dropZone:hover .dropIcon,
+.dragActive .dropIcon {
+  color: var(--brand);
+}
+
+.dropTitle {
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.dropHint {
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.help {
+  display: grid;
+  grid-template-columns: 1fr 1.3fr;
+  gap: 24px;
+  padding-top: 4px;
+}
+
+.help h3 {
+  margin-bottom: 6px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.help ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-left: 18px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.help p {
+  font-size: 0.85rem;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+.help code {
+  padding: 1px 5px;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--text-2);
+  background: var(--surface-3);
+  border-radius: 5px;
+}
+
+.downloads {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Review and progress */
+.review {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.progressWrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.progress {
+  flex: 1;
+  height: 8px;
+  overflow: hidden;
+  background: var(--surface-3);
+  border-radius: 999px;
+}
+
+.progressFill {
+  height: 100%;
+  background: var(--ink);
+  border-radius: inherit;
+  transition: width 0.3s ease;
+}
+
+.progressText {
+  min-width: 64px;
+  font-size: 0.82rem;
+  text-align: right;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.tableWrap {
+  max-height: 340px;
+  overflow: auto;
+}
+
+.cellMain {
+  font-weight: 500;
+}
+
+.cellSub {
+  max-width: 220px;
+  overflow: hidden;
+  font-size: 0.78rem;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.statusCell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.note {
+  max-width: 320px;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+@media (max-width: 640px) {
+  .help {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progressFill,
+  .dropZone {
+    transition: none;
+  }
+}
