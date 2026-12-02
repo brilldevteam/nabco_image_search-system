@@ -40,7 +40,9 @@ export default function App({ Component, pageProps }: AppProps) {
       </Head>
       <AccountGate>
         {showNavigation && <Navigation />}
-        <Component {...pageProps} />
+        <div id="main-content" tabIndex={-1} style={{ outline: "none" }}>
+          <Component {...pageProps} />
+        </div>
       </AccountGate>
     </AuthProvider>
   );

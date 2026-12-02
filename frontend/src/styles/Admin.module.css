@@ -9,7 +9,7 @@
 .metricCard { min-height: 178px; padding: 22px; display: flex; flex-direction: column; border: 1px solid rgba(255,255,255,.075); border-radius: 12px; background: linear-gradient(145deg,rgba(255,255,255,.035),rgba(255,255,255,.012)); }
 .metricIcon { width: 38px; height: 38px; margin-bottom: 25px; display: grid; place-items: center; border-radius: 8px; color: #b9f227; background: rgba(185,242,39,.07); font-size: 20px; }
 .metricCard > span:not(.metricIcon) { color: #78838a; font-size: .68rem; }
-.metricCard strong { margin: 3px 0; color: #f3f5f4; font-family: "Space Grotesk",sans-serif; font-size: 2rem; font-weight: 500; }
+.metricCard strong { margin: 3px 0; color: #f3f5f4; font-family: var(--font-sans); font-size: 2rem; font-weight: 500; }
 .metricCard small { color: #4f595f; font-size: .62rem; }
 .flowCard { max-width: 1380px; margin: 12px auto 24px; padding: 20px 28px; display: flex; align-items: center; justify-content: space-around; gap: 20px; border: 1px solid rgba(185,242,39,.1); border-radius: 12px; background: rgba(185,242,39,.025); }
 .flowCard div { display: flex; align-items: baseline; gap: 12px; }.flowCard div span { color: #758087; font-size: .68rem; }.flowCard strong { color: #dce5c5; font-size: 1.3rem; }.flowCard > span { color: #44502a; }

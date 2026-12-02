@@ -26,6 +26,19 @@ export interface SearchResponse {
   results: SearchResult[];
 }
 
+export interface Product {
+  id: string;
+  filename: string;
+  s3_url: string;
+  sku?: string | null;
+  brand?: string | null;
+  product_name?: string | null;
+  product_date?: string | null;
+  description?: string | null;
+  price?: number | null;
+  created_at?: string | null;
+}
+
 export interface UploadResponse {
   status: string;
   message: string;

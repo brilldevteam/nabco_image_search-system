@@ -101,7 +101,7 @@
   margin: 30px auto 22px;
   max-width: 1180px;
   color: #f7f9f8;
-  font-family: "Space Grotesk", sans-serif;
+  font-family: var(--font-sans);
   font-size: clamp(3.25rem, 6vw, 5.65rem);
   font-weight: 500;
   letter-spacing: -0.065em;
@@ -516,7 +516,7 @@
 
 .resultScore {
   color: var(--lime);
-  font-family: "Space Grotesk", sans-serif;
+  font-family: var(--font-sans);
   font-size: 1rem;
 }
 
@@ -619,7 +619,7 @@
 .finalCta h2 {
   margin: 15px 0 14px;
   color: #edf1ef;
-  font-family: "Space Grotesk", sans-serif;
+  font-family: var(--font-sans);
   font-size: clamp(2.1rem, 4.2vw, 3.8rem);
   font-weight: 500;
   letter-spacing: -0.045em;
@@ -894,7 +894,7 @@
 
 .metricOrb strong {
   color: #e4e9e6;
-  font-family: "Space Grotesk", sans-serif;
+  font-family: var(--font-sans);
   font-size: 1.5rem;
   font-weight: 500;
 }
@@ -1000,7 +1000,7 @@
 
 .stepHeader strong {
   color: rgba(185, 242, 39, 0.55);
-  font-family: "Space Grotesk", sans-serif;
+  font-family: var(--font-sans);
   font-size: 1.6rem;
   font-weight: 400;
 }
@@ -1087,7 +1087,7 @@
 
 .metricCard strong {
   color: var(--lime);
-  font-family: "Space Grotesk", sans-serif;
+  font-family: var(--font-sans);
   font-size: clamp(1.7rem, 3vw, 2.8rem);
   font-weight: 400;
   letter-spacing: -0.05em;
