@@ -1,28 +1,29 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
+import Head from 'next/head';
 import Link from 'next/link';
-import { useRouter } from 'next/router';
-import { 
-  getDashboardSummary, 
-  listAlerts, 
+import {
+  getDashboardSummary,
+  listAlerts,
+  listMovements,
   listWarehouses,
   getMovementTrends,
   getStockByCategory,
   getStockByWarehouse,
   getTopProducts,
   getInventoryHealth,
-  getAlertsSummary,
   DashboardSummary,
   StockAlert,
+  StockMovement,
   Warehouse,
   MovementTrendData,
   CategoryStockData,
   WarehouseStockData,
   TopProductData,
-  InventoryHealthData,
-  AlertsSummary
+  InventoryHealthData
 } from '@/lib/inventoryApi';
+import InventoryLayout from '@/components/InventoryLayout';
 import styles from '@/styles/InventoryDashboard.module.css';
 import {
   AreaChart,
@@ -36,63 +37,103 @@ import {
   YAxis,
   CartesianGrid,
   Tooltip,
-  ResponsiveContainer,
-  Legend
+  ResponsiveContainer
 } from 'recharts';
 
-const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4', '#ec4899', '#84cc16'];
+/* Chart colors come from the design tokens (SVG paints accept var()). */
+const C = {
+  text: 'var(--text)',
+  muted: 'var(--muted)',
+  grid: 'var(--line)',
+  axis: 'var(--line-strong)',
+  inbound: 'var(--success)',
+  outbound: 'var(--danger)',
+  net: 'var(--info)',
+  bar: 'var(--ink)'
+};
 
-const navItems = [
-  { href: '/inventory', icon: 'dashboard', label: 'Dashboard' },
-  { href: '/inventory/stock', icon: 'inventory_2', label: 'View Stock' },
-  { href: '/inventory/movements', icon: 'swap_horiz', label: 'Stock Movements' },
-  { href: '/inventory/purchase-orders', icon: 'shopping_cart', label: 'Purchase Orders' },
-  { href: '/inventory/suppliers', icon: 'local_shipping', label: 'Suppliers' },
-  { href: '/inventory/warehouses', icon: 'warehouse', label: 'Warehouses' },
-  { href: '/inventory/alerts', icon: 'notifications', label: 'Alerts' },
-  { href: '/inventory/reports', icon: 'assessment', label: 'Reports' },
+const SERIES = [
+  'var(--ink)',
+  'var(--info)',
+  'var(--success)',
+  'var(--warning)',
+  'var(--brand)',
+  'var(--danger)',
+  'var(--muted)',
+  'var(--faint)'
 ];
 
+const TOOLTIP_STYLE = {
+  backgroundColor: 'var(--surface)',
+  border: '1px solid var(--line)',
+  borderRadius: 10,
+  boxShadow: 'var(--shadow-md)',
+  color: 'var(--text)',
+  fontSize: 13
+};
+
+const TICK = { fill: 'var(--muted)', fontSize: 11 };
+
+const formatCurrency = (value: number) => {
+  if (value >= 1000000) return `QAR ${(value / 1000000).toFixed(1)}M`;
+  if (value >= 1000) return `QAR ${(value / 1000).toFixed(1)}K`;
+  return `QAR ${value.toFixed(0)}`;
+};
+
+const formatNumber = (value: number) => {
+  if (value >= 1000000) return `${(value / 1000000).toFixed(1)}M`;
+  if (value >= 1000) return `${(value / 1000).toFixed(1)}K`;
+  return value.toLocaleString();
+};
+
+const ALERT_META: Record<string, { icon: string; tone: string }> = {
+  low_stock: { icon: 'warning', tone: styles.toneWarning },
+  out_of_stock: { icon: 'error', tone: styles.toneDanger },
+  overstock: { icon: 'inventory', tone: styles.toneInfo },
+  expiring_soon: { icon: 'schedule', tone: styles.toneWarning }
+};
+
+const formatDate = (value: string) =>
+  new Date(value).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+
+function ChartEmpty({ icon, text }: { icon: string; text: string }) {
+  return (
+    <div className={styles.chartEmpty}>
+      <span className="material-symbols-outlined" aria-hidden="true">{icon}</span>
+      <p>{text}</p>
+    </div>
+  );
+}
+
 export default function InventoryDashboard() {
-  const router = useRouter();
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [alerts, setAlerts] = useState<StockAlert[]>([]);
+  const [recent, setRecent] = useState<StockMovement[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [selectedWarehouse, setSelectedWarehouse] = useState<number | undefined>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  
-  // Chart data states
+
   const [movementTrends, setMovementTrends] = useState<MovementTrendData[]>([]);
   const [categoryData, setCategoryData] = useState<CategoryStockData[]>([]);
   const [warehouseData, setWarehouseData] = useState<WarehouseStockData[]>([]);
   const [topProducts, setTopProducts] = useState<TopProductData[]>([]);
   const [healthData, setHealthData] = useState<InventoryHealthData | null>(null);
-  const [alertsSummary, setAlertsSummary] = useState<AlertsSummary | null>(null);
-  const [mounted, setMounted] = useState(false);
 
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  useEffect(() => {
-    loadDashboardData();
-  }, [selectedWarehouse]);
-
-  const loadDashboardData = async () => {
+  const loadDashboardData = useCallback(async () => {
     try {
       setLoading(true);
+      setError('');
       const [
-        summaryData, 
-        alertsData, 
-        warehousesData, 
+        summaryData,
+        alertsData,
+        warehousesData,
         trendsData,
         categoryResult,
         warehouseResult,
         topProductsResult,
         healthResult,
-        alertsSummaryResult
+        movementsResult
       ] = await Promise.all([
         getDashboardSummary(selectedWarehouse),
         listAlerts({ is_resolved: false, limit: 5 }),
@@ -102,9 +143,10 @@ export default function InventoryDashboard() {
         getStockByWarehouse(),
         getTopProducts(8, 'value', selectedWarehouse),
         getInventoryHealth(selectedWarehouse),
-        getAlertsSummary()
+        // Recent activity is secondary, so a failure here should not blank the page.
+        listMovements({ warehouse_id: selectedWarehouse, limit: 6 }).catch(() => null)
       ]);
-      
+
       setSummary(summaryData);
       setAlerts(alertsData.alerts || []);
       setWarehouses(warehousesData.warehouses || []);
@@ -113,528 +155,429 @@ export default function InventoryDashboard() {
       setWarehouseData(warehouseResult.data || []);
       setTopProducts(topProductsResult.data || []);
       setHealthData(healthResult);
-      setAlertsSummary(alertsSummaryResult);
+      setRecent(movementsResult?.movements || []);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load dashboard');
     } finally {
       setLoading(false);
     }
-  };
+  }, [selectedWarehouse]);
 
-  const formatCurrency = (value: number) => {
-    if (value >= 1000000) return `QAR ${(value / 1000000).toFixed(1)}M`;
-    if (value >= 1000) return `QAR ${(value / 1000).toFixed(1)}K`;
-    return `QAR ${value.toFixed(0)}`;
-  };
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    loadDashboardData();
+  }, [loadDashboardData]);
 
-  const formatNumber = (value: number) => {
-    if (value >= 1000000) return `${(value / 1000000).toFixed(1)}M`;
-    if (value >= 1000) return `${(value / 1000).toFixed(1)}K`;
-    return value.toLocaleString();
-  };
+  const totalIn = movementTrends.reduce((sum, d) => sum + d.stock_in, 0);
+  const totalOut = movementTrends.reduce((sum, d) => sum + d.stock_out, 0);
+  const net = totalIn - totalOut;
+  const lowStock = summary?.low_stock_count || 0;
+  const activeAlerts = summary?.active_alerts || 0;
+  const health = healthData?.health_score || 0;
+  const healthColor = health >= 80 ? 'var(--success)' : health >= 60 ? 'var(--warning)' : 'var(--danger)';
 
-  const getCurrentTime = () => {
-    const hour = new Date().getHours();
-    if (hour < 12) return 'Good Morning';
-    if (hour < 18) return 'Good Afternoon';
-    return 'Good Evening';
-  };
-
-  // Sidebar component
-  const Sidebar = () => (
-    <aside className={`${styles.sidebar} ${sidebarCollapsed ? styles.collapsed : ''}`}>
-      <div className={styles.sidebarHeader}>
-        <div className={styles.logo}>
-          <span className="material-symbols-outlined">inventory</span>
-          {!sidebarCollapsed && <span>Inventory</span>}
-        </div>
-        <button 
-          className={styles.collapseBtn}
-          onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-        >
-          <span className="material-symbols-outlined">
-            {sidebarCollapsed ? 'chevron_right' : 'chevron_left'}
-          </span>
-        </button>
-      </div>
-      
-      <nav className={styles.sidebarNav}>
-        {navItems.map((item) => (
-          <Link 
-            key={item.href}
-            href={item.href}
-            className={`${styles.sidebarItem} ${router.pathname === item.href ? styles.active : ''}`}
-          >
-            <span className="material-symbols-outlined">{item.icon}</span>
-            {!sidebarCollapsed && <span>{item.label}</span>}
-          </Link>
+  const toolbar = (
+    <div className={styles.toolbar}>
+      <label className="ui-sr-only" htmlFor="inv-warehouse">Warehouse</label>
+      <select
+        id="inv-warehouse"
+        className={`ui-select ${styles.warehouseSelect}`}
+        value={selectedWarehouse || ''}
+        onChange={(e) => setSelectedWarehouse(e.target.value ? Number(e.target.value) : undefined)}
+      >
+        <option value="">All warehouses</option>
+        {warehouses.map(w => (
+          <option key={w.id} value={w.id}>{w.name}</option>
         ))}
-      </nav>
-
-      <div className={styles.sidebarFooter}>
-        <Link href="/" className={styles.sidebarItem}>
-          <span className="material-symbols-outlined">arrow_back</span>
-          {!sidebarCollapsed && <span>Back to Home</span>}
-        </Link>
-      </div>
-    </aside>
+      </select>
+      <button
+        type="button"
+        className="ui-btn ui-btn-icon"
+        onClick={loadDashboardData}
+        disabled={loading}
+        aria-label="Refresh"
+        title="Refresh"
+      >
+        <span className="material-symbols-outlined" aria-hidden="true">refresh</span>
+      </button>
+      <Link href="/inventory/reports" className="ui-btn ui-btn-primary">
+        <span className="material-symbols-outlined" aria-hidden="true">assessment</span>
+        Reports
+      </Link>
+    </div>
   );
 
-  if (loading) {
-    return (
-      <div className={styles.pageWrapper}>
-        <Sidebar />
-        <main className={styles.mainContent}>
-          <div className={styles.loadingScreen}>
-            <div className={styles.loadingSpinner}></div>
-            <p>Loading dashboard...</p>
-          </div>
-        </main>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className={styles.pageWrapper}>
-        <Sidebar />
-        <main className={styles.mainContent}>
-          <div className={styles.errorScreen}>
-            <span className="material-symbols-outlined">error</span>
-            <p>{error}</p>
-            <button onClick={loadDashboardData} className={styles.retryBtn}>Retry</button>
-          </div>
-        </main>
-      </div>
-    );
-  }
-
   return (
-    <div className={styles.pageWrapper}>
-      <Sidebar />
+    <InventoryLayout
+      title="Inventory overview"
+      description="Stock levels, movement and alerts across your warehouses."
+      actions={toolbar}
+    >
+      <Head>
+        <title>Inventory overview</title>
+      </Head>
 
-      {/* Main Content */}
-      <main className={styles.mainContent}>
-        {/* Header */}
-        <header className={styles.header}>
-          <div className={styles.headerLeft}>
-            <h1 className={styles.greeting}>{getCurrentTime()}, Admin</h1>
-            <p className={styles.subtitle}>Here&apos;s what&apos;s happening with your inventory today.</p>
+      {error ? (
+        <div className="ui-alert ui-alert-danger" role="alert">
+          <span className="material-symbols-outlined" aria-hidden="true">error</span>
+          <span style={{ flex: 1 }}>The overview did not load. {error}. Check your connection and try again.</span>
+          <button type="button" className="ui-btn ui-btn-sm" onClick={loadDashboardData}>
+            Try again
+          </button>
+        </div>
+      ) : loading ? (
+        <div className={styles.stack} aria-busy="true" aria-label="Loading overview">
+          <div className={styles.statsGrid}>
+            {[0, 1, 2, 3].map(i => (
+              <div key={i} className={`ui-skeleton ${styles.skelStat}`} />
+            ))}
           </div>
-          <div className={styles.headerRight}>
-            <select
-              className={styles.warehouseSelect}
-              value={selectedWarehouse || ''}
-              onChange={(e) => setSelectedWarehouse(e.target.value ? Number(e.target.value) : undefined)}
-            >
-              <option value="">All Warehouses</option>
-              {warehouses.map(w => (
-                <option key={w.id} value={w.id}>{w.name}</option>
-              ))}
-            </select>
-            <button className={styles.refreshBtn} onClick={loadDashboardData}>
-              <span className="material-symbols-outlined">refresh</span>
-            </button>
-            <Link href="/inventory/reports" className={styles.exportBtn}>
-              <span className="material-symbols-outlined">download</span>
-              Export
-            </Link>
-          </div>
-        </header>
-
-        {/* Stats Cards */}
-        <div className={styles.statsGrid}>
-          <div className={styles.statCard}>
-            <div className={styles.statHeader}>
-              <span className="material-symbols-outlined">inventory_2</span>
-              <span className={styles.statLabel}>Total Products</span>
-            </div>
-            <div className={styles.statValue}>{formatNumber(summary?.total_products || 0)}</div>
-            <div className={styles.statChange}>
-              <span className={`${styles.changeIndicator} ${styles.neutral}`}>
-                <span className="material-symbols-outlined">horizontal_rule</span>
-              </span>
-              <span>items in system</span>
-            </div>
-          </div>
-
-          <div className={styles.statCard}>
-            <div className={styles.statHeader}>
-              <span className="material-symbols-outlined">trending_up</span>
-              <span className={styles.statLabel}>Total Value</span>
-            </div>
-            <div className={styles.statValue}>{formatCurrency(summary?.total_value || 0)}</div>
-            <div className={styles.statChange}>
-              <span className={`${styles.changeIndicator} ${styles.positive}`}>
-                <span className="material-symbols-outlined">arrow_upward</span>
-              </span>
-              <span>inventory valuation</span>
-            </div>
-          </div>
-
-          <div className={styles.statCard}>
-            <div className={styles.statHeader}>
-              <span className="material-symbols-outlined">warning</span>
-              <span className={styles.statLabel}>Low Stock</span>
-            </div>
-            <div className={styles.statValue} style={{ color: '#f59e0b' }}>
-              {summary?.low_stock_count || 0}
-            </div>
-            <div className={styles.statChange}>
-              <span className={`${styles.changeIndicator} ${(summary?.low_stock_count || 0) > 0 ? styles.negative : styles.positive}`}>
-                <span className="material-symbols-outlined">
-                  {(summary?.low_stock_count || 0) > 0 ? 'arrow_downward' : 'check'}
-                </span>
-              </span>
-              <span>items below reorder</span>
-            </div>
-          </div>
-
-          <div className={styles.statCard}>
-            <div className={styles.statHeader}>
-              <span className="material-symbols-outlined">notifications</span>
-              <span className={styles.statLabel}>Active Alerts</span>
-            </div>
-            <div className={styles.statValue} style={{ color: '#ef4444' }}>
-              {summary?.active_alerts || 0}
-            </div>
-            <div className={styles.statChange}>
-              <span className={`${styles.changeIndicator} ${(summary?.active_alerts || 0) > 0 ? styles.negative : styles.positive}`}>
-                <span className="material-symbols-outlined">
-                  {(summary?.active_alerts || 0) > 0 ? 'priority_high' : 'check'}
-                </span>
-              </span>
-              <span>requiring attention</span>
-            </div>
+          <div className={`${styles.row} ${styles.row2to1}`}>
+            <div className={`ui-skeleton ${styles.skelPanel}`} />
+            <div className={`ui-skeleton ${styles.skelPanel}`} />
           </div>
         </div>
-
-        {/* Main Charts Row */}
-        <div className={styles.chartsRow}>
-          {/* Movement Trends Chart */}
-          <div className={styles.chartCard} style={{ flex: 2 }}>
-            <div className={styles.chartHeader}>
-              <h3>
-                <span className="material-symbols-outlined">show_chart</span>
-                Stock Movement Trends
-              </h3>
-              <span className={styles.chartPeriod}>Last 30 Days</span>
+      ) : (
+        <div className={styles.stack}>
+          {/* KPI tiles */}
+          <div className={styles.statsGrid}>
+            <div className="ui-stat">
+              <span className={`ui-stat-label ${styles.statLabel}`}>
+                <span className="material-symbols-outlined" aria-hidden="true">inventory_2</span>
+                Total products
+              </span>
+              <span className="ui-stat-value">{formatNumber(summary?.total_products || 0)}</span>
+              <span className="ui-stat-note">Items in the system</span>
             </div>
-            <div className={styles.chartBody}>
-              {mounted && movementTrends.length > 0 ? (
-                <ResponsiveContainer width="100%" height={280}>
-                  <AreaChart data={movementTrends} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
-                    <defs>
-                      <linearGradient id="colorStockIn" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#10b981" stopOpacity={0.3}/>
-                        <stop offset="95%" stopColor="#10b981" stopOpacity={0}/>
-                      </linearGradient>
-                      <linearGradient id="colorStockOut" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#ef4444" stopOpacity={0.3}/>
-                        <stop offset="95%" stopColor="#ef4444" stopOpacity={0}/>
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
-                    <XAxis 
-                      dataKey="date" 
-                      stroke="#64748b"
-                      tick={{ fill: '#94a3b8', fontSize: 11 }}
-                      tickFormatter={(value) => {
-                        const date = new Date(value);
-                        return `${date.getMonth() + 1}/${date.getDate()}`;
-                      }}
-                    />
-                    <YAxis stroke="#64748b" tick={{ fill: '#94a3b8', fontSize: 11 }} />
-                    <Tooltip 
-                      contentStyle={{ 
-                        backgroundColor: '#1e293b', 
-                        border: '1px solid #334155',
-                        borderRadius: '8px',
-                        color: '#f8fafc'
-                      }}
-                    />
-                    <Area type="monotone" dataKey="stock_in" stackId="1" stroke="#10b981" fill="url(#colorStockIn)" name="Stock In" />
-                    <Area type="monotone" dataKey="stock_out" stackId="2" stroke="#ef4444" fill="url(#colorStockOut)" name="Stock Out" />
-                  </AreaChart>
-                </ResponsiveContainer>
-              ) : (
-                <div className={styles.noData}>
-                  <span className="material-symbols-outlined">show_chart</span>
-                  <p>No movement data available</p>
-                </div>
+            <div className="ui-stat">
+              <span className={`ui-stat-label ${styles.statLabel}`}>
+                <span className="material-symbols-outlined" aria-hidden="true">payments</span>
+                Total value
+              </span>
+              <span className="ui-stat-value">{formatCurrency(summary?.total_value || 0)}</span>
+              <span className="ui-stat-note">Inventory valuation</span>
+            </div>
+            <div className="ui-stat">
+              <span className={`ui-stat-label ${styles.statLabel}`}>
+                <span className="material-symbols-outlined" aria-hidden="true">trending_down</span>
+                Low stock
+              </span>
+              <span className={`ui-stat-value ${lowStock > 0 ? styles.valueWarning : ''}`}>{lowStock}</span>
+              <span className="ui-stat-note">Items below reorder point</span>
+            </div>
+            <div className="ui-stat">
+              <span className={`ui-stat-label ${styles.statLabel}`}>
+                <span className="material-symbols-outlined" aria-hidden="true">notifications</span>
+                Active alerts
+              </span>
+              <span className={`ui-stat-value ${activeAlerts > 0 ? styles.valueDanger : ''}`}>{activeAlerts}</span>
+              <span className="ui-stat-note">Requiring attention</span>
+            </div>
+          </div>
+
+          {/* Movement trend and category split */}
+          <div className={`${styles.row} ${styles.row2to1}`}>
+            <section className={`ui-card ${styles.panel}`} aria-labelledby="ov-trend">
+              <div className={styles.panelHead}>
+                <h2 className={styles.panelTitle} id="ov-trend">Stock movement</h2>
+                <span className={styles.panelMeta}>Last 30 days</span>
+              </div>
+              <div className={styles.chartBody}>
+                {movementTrends.length > 0 ? (
+                  <ResponsiveContainer width="100%" height={280}>
+                    <AreaChart data={movementTrends} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
+                      <defs>
+                        <linearGradient id="fillIn" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor={C.inbound} stopOpacity={0.18} />
+                          <stop offset="95%" stopColor={C.inbound} stopOpacity={0} />
+                        </linearGradient>
+                        <linearGradient id="fillOut" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor={C.outbound} stopOpacity={0.14} />
+                          <stop offset="95%" stopColor={C.outbound} stopOpacity={0} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" stroke={C.grid} vertical={false} />
+                      <XAxis
+                        dataKey="date"
+                        stroke={C.axis}
+                        tick={TICK}
+                        tickLine={false}
+                        minTickGap={24}
+                        tickFormatter={(value) => {
+                          const date = new Date(value);
+                          return `${date.getDate()}/${date.getMonth() + 1}`;
+                        }}
+                      />
+                      <YAxis stroke={C.axis} tick={TICK} tickLine={false} axisLine={false} />
+                      <Tooltip contentStyle={TOOLTIP_STYLE} />
+                      <Area type="monotone" dataKey="stock_in" stroke={C.inbound} strokeWidth={2} fill="url(#fillIn)" name="Stock in" />
+                      <Area type="monotone" dataKey="stock_out" stroke={C.outbound} strokeWidth={2} fill="url(#fillOut)" name="Stock out" />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <ChartEmpty icon="show_chart" text="No movement in this period" />
+                )}
+              </div>
+              <ul className={`${styles.legend} ${styles.legendInline}`}>
+                <li className={styles.legendItem}>
+                  <span className={styles.legendDot} style={{ background: C.inbound }} />
+                  Stock in
+                  <span className={styles.legendValue}>+{formatNumber(totalIn)}</span>
+                </li>
+                <li className={styles.legendItem}>
+                  <span className={styles.legendDot} style={{ background: C.outbound }} />
+                  Stock out
+                  <span className={styles.legendValue}>-{formatNumber(totalOut)}</span>
+                </li>
+                <li className={styles.legendItem}>
+                  <span className={styles.legendDot} style={{ background: C.net }} />
+                  Net change
+                  <span className={styles.legendValue}>
+                    {net >= 0 ? '+' : '-'}{formatNumber(Math.abs(net))}
+                  </span>
+                </li>
+              </ul>
+            </section>
+
+            <section className={`ui-card ${styles.panel}`} aria-labelledby="ov-category">
+              <div className={styles.panelHead}>
+                <h2 className={styles.panelTitle} id="ov-category">Stock by category</h2>
+              </div>
+              <div className={styles.chartBody}>
+                {categoryData.length > 0 ? (
+                  <ResponsiveContainer width="100%" height={220}>
+                    <PieChart>
+                      <Pie
+                        data={categoryData}
+                        cx="50%"
+                        cy="50%"
+                        innerRadius={55}
+                        outerRadius={85}
+                        paddingAngle={2}
+                        dataKey="value"
+                        nameKey="name"
+                        stroke="var(--surface)"
+                      >
+                        {categoryData.map((entry, index) => (
+                          <Cell key={entry.name} fill={SERIES[index % SERIES.length]} />
+                        ))}
+                      </Pie>
+                      <Tooltip
+                        contentStyle={TOOLTIP_STYLE}
+                        formatter={(value: number) => formatCurrency(value)}
+                      />
+                    </PieChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <ChartEmpty icon="donut_large" text="No category data" />
+                )}
+              </div>
+              {categoryData.length > 0 && (
+                <ul className={styles.legend} style={{ flexDirection: 'column', gap: 8 }}>
+                  {categoryData.slice(0, 5).map((cat, i) => (
+                    <li key={cat.name} className={styles.legendItem}>
+                      <span className={styles.legendDot} style={{ background: SERIES[i % SERIES.length] }} />
+                      <span className={styles.categoryName}>{cat.name}</span>
+                      <span className={styles.legendValue}>{cat.percentage}%</span>
+                    </li>
+                  ))}
+                </ul>
               )}
-            </div>
-            <div className={styles.chartLegend}>
-              <div className={styles.legendItem}>
-                <span className={styles.legendDot} style={{ background: '#10b981' }}></span>
-                <span>Stock In</span>
-                <span className={styles.legendValue}>+{formatNumber(movementTrends.reduce((sum, d) => sum + d.stock_in, 0))}</span>
-              </div>
-              <div className={styles.legendItem}>
-                <span className={styles.legendDot} style={{ background: '#ef4444' }}></span>
-                <span>Stock Out</span>
-                <span className={styles.legendValue}>-{formatNumber(movementTrends.reduce((sum, d) => sum + d.stock_out, 0))}</span>
-              </div>
-              <div className={styles.legendItem}>
-                <span className={styles.legendDot} style={{ background: '#3b82f6' }}></span>
-                <span>Net Change</span>
-                <span className={styles.legendValue} style={{ color: '#10b981' }}>
-                  +{formatNumber(movementTrends.reduce((sum, d) => sum + d.stock_in - d.stock_out, 0))}
-                </span>
-              </div>
-            </div>
+            </section>
           </div>
 
-          {/* Stock by Category Pie Chart */}
-          <div className={styles.chartCard} style={{ flex: 1 }}>
-            <div className={styles.chartHeader}>
-              <h3>
-                <span className="material-symbols-outlined">donut_large</span>
-                Stock by Category
-              </h3>
-            </div>
-            <div className={styles.chartBody}>
-              {mounted && categoryData.length > 0 ? (
-                <ResponsiveContainer width="100%" height={220}>
-                  <PieChart>
-                    <Pie
-                      data={categoryData}
-                      cx="50%"
-                      cy="50%"
-                      innerRadius={50}
-                      outerRadius={80}
-                      paddingAngle={2}
-                      dataKey="value"
-                      nameKey="name"
-                    >
-                      {categoryData.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                      ))}
-                    </Pie>
-                    <Tooltip 
-                      contentStyle={{ 
-                        backgroundColor: '#1e293b', 
-                        border: '1px solid #334155',
-                        borderRadius: '8px',
-                        color: '#f8fafc'
-                      }}
-                      formatter={(value: number) => formatCurrency(value)}
-                    />
-                  </PieChart>
-                </ResponsiveContainer>
-              ) : (
-                <div className={styles.noData}>
-                  <span className="material-symbols-outlined">donut_large</span>
-                  <p>No category data</p>
-                </div>
-              )}
-            </div>
-            <div className={styles.categoryLegend}>
-              {categoryData.slice(0, 4).map((cat, i) => (
-                <div key={cat.name} className={styles.categoryItem}>
-                  <span className={styles.categoryDot} style={{ background: COLORS[i % COLORS.length] }}></span>
-                  <span className={styles.categoryName}>{cat.name}</span>
-                  <span className={styles.categoryPct}>{cat.percentage}%</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* Second Charts Row */}
-        <div className={styles.chartsRow}>
-          {/* Stock by Warehouse */}
-          <div className={styles.chartCard} style={{ flex: 1 }}>
-            <div className={styles.chartHeader}>
-              <h3>
-                <span className="material-symbols-outlined">warehouse</span>
-                Stock by Warehouse
-              </h3>
-            </div>
-            <div className={styles.chartBody}>
-              {mounted && warehouseData.length > 0 ? (
-                <ResponsiveContainer width="100%" height={240}>
-                  <BarChart data={warehouseData} layout="vertical" margin={{ left: 20 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
-                    <XAxis type="number" stroke="#64748b" tick={{ fill: '#94a3b8', fontSize: 11 }} />
-                    <YAxis 
-                      dataKey="name" 
-                      type="category" 
-                      stroke="#64748b" 
-                      tick={{ fill: '#94a3b8', fontSize: 11 }}
-                      width={100}
-                    />
-                    <Tooltip 
-                      contentStyle={{ 
-                        backgroundColor: '#1e293b', 
-                        border: '1px solid #334155',
-                        borderRadius: '8px',
-                        color: '#f8fafc'
-                      }}
-                      formatter={(value: number, name: string) => [formatNumber(value), name === 'value' ? 'Value' : 'Quantity']}
-                    />
-                    <Bar dataKey="quantity" fill="#3b82f6" radius={[0, 4, 4, 0]} name="Quantity" />
-                  </BarChart>
-                </ResponsiveContainer>
-              ) : (
-                <div className={styles.noData}>
-                  <span className="material-symbols-outlined">warehouse</span>
-                  <p>No warehouse data</p>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Top Products by Value */}
-          <div className={styles.chartCard} style={{ flex: 1 }}>
-            <div className={styles.chartHeader}>
-              <h3>
-                <span className="material-symbols-outlined">leaderboard</span>
-                Top Products by Value
-              </h3>
-            </div>
-            <div className={styles.chartBody}>
-              {mounted && topProducts.length > 0 ? (
-                <ResponsiveContainer width="100%" height={240}>
-                  <BarChart data={topProducts} margin={{ left: 20 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
-                    <XAxis 
-                      dataKey="name" 
-                      stroke="#64748b" 
-                      tick={{ fill: '#94a3b8', fontSize: 10 }}
-                      interval={0}
-                      angle={-45}
-                      textAnchor="end"
-                      height={60}
-                    />
-                    <YAxis stroke="#64748b" tick={{ fill: '#94a3b8', fontSize: 11 }} />
-                    <Tooltip 
-                      contentStyle={{ 
-                        backgroundColor: '#1e293b', 
-                        border: '1px solid #334155',
-                        borderRadius: '8px',
-                        color: '#f8fafc'
-                      }}
-                      formatter={(value: number) => formatCurrency(value)}
-                    />
-                    <Bar dataKey="value" radius={[4, 4, 0, 0]}>
-                      {topProducts.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              ) : (
-                <div className={styles.noData}>
-                  <span className="material-symbols-outlined">leaderboard</span>
-                  <p>No product data</p>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Health and Alerts Row */}
-        <div className={styles.chartsRow}>
-          {/* Inventory Health */}
-          <div className={styles.chartCard} style={{ flex: 1 }}>
-            <div className={styles.chartHeader}>
-              <h3>
-                <span className="material-symbols-outlined">health_and_safety</span>
-                Inventory Health
-              </h3>
-            </div>
-            <div className={styles.healthContent}>
-              <div className={styles.healthGauge}>
-                <svg viewBox="0 0 100 100" className={styles.gaugeSvg}>
-                  <circle cx="50" cy="50" r="40" fill="none" stroke="#334155" strokeWidth="8" />
-                  <circle 
-                    cx="50" 
-                    cy="50" 
-                    r="40" 
-                    fill="none" 
-                    stroke={healthData ? (healthData.health_score >= 80 ? '#10b981' : healthData.health_score >= 60 ? '#f59e0b' : '#ef4444') : '#64748b'}
-                    strokeWidth="8"
-                    strokeDasharray={`${(healthData?.health_score || 0) * 2.51} 251`}
-                    strokeLinecap="round"
-                    transform="rotate(-90 50 50)"
-                  />
-                </svg>
-                <div className={styles.gaugeValue}>
-                  <span className={styles.gaugeNumber}>{Math.round(healthData?.health_score || 0)}%</span>
-                  <span className={styles.gaugeLabel}>Health Score</span>
-                </div>
+          {/* Warehouse and top products */}
+          <div className={`${styles.row} ${styles.row1to1}`}>
+            <section className={`ui-card ${styles.panel}`} aria-labelledby="ov-wh">
+              <div className={styles.panelHead}>
+                <h2 className={styles.panelTitle} id="ov-wh">Stock by warehouse</h2>
+                <span className={styles.panelMeta}>Units on hand</span>
               </div>
-              <div className={styles.healthBars}>
-                <div className={styles.healthBar}>
-                  <div className={styles.healthBarLabel}>
-                    <span>In Stock</span>
-                    <span>{healthData?.in_stock_pct?.toFixed(0) || 0}%</span>
-                  </div>
-                  <div className={styles.healthBarTrack}>
-                    <div className={styles.healthBarFill} style={{ width: `${healthData?.in_stock_pct || 0}%`, background: '#10b981' }}></div>
-                  </div>
-                </div>
-                <div className={styles.healthBar}>
-                  <div className={styles.healthBarLabel}>
-                    <span>Low Stock</span>
-                    <span>{healthData?.low_stock_pct?.toFixed(0) || 0}%</span>
-                  </div>
-                  <div className={styles.healthBarTrack}>
-                    <div className={styles.healthBarFill} style={{ width: `${healthData?.low_stock_pct || 0}%`, background: '#f59e0b' }}></div>
-                  </div>
-                </div>
-                <div className={styles.healthBar}>
-                  <div className={styles.healthBarLabel}>
-                    <span>Out of Stock</span>
-                    <span>{healthData?.out_of_stock_pct?.toFixed(0) || 0}%</span>
-                  </div>
-                  <div className={styles.healthBarTrack}>
-                    <div className={styles.healthBarFill} style={{ width: `${healthData?.out_of_stock_pct || 0}%`, background: '#ef4444' }}></div>
-                  </div>
-                </div>
+              <div className={styles.chartBody}>
+                {warehouseData.length > 0 ? (
+                  <ResponsiveContainer width="100%" height={240}>
+                    <BarChart data={warehouseData} layout="vertical" margin={{ left: 0, right: 12 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke={C.grid} horizontal={false} />
+                      <XAxis type="number" stroke={C.axis} tick={TICK} tickLine={false} />
+                      <YAxis
+                        dataKey="name"
+                        type="category"
+                        stroke={C.axis}
+                        tick={TICK}
+                        tickLine={false}
+                        width={100}
+                      />
+                      <Tooltip
+                        cursor={{ fill: 'var(--surface-3)' }}
+                        contentStyle={TOOLTIP_STYLE}
+                        formatter={(value: number) => [formatNumber(value), 'Quantity']}
+                      />
+                      <Bar dataKey="quantity" fill={C.bar} radius={[0, 4, 4, 0]} name="Quantity" />
+                    </BarChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <ChartEmpty icon="warehouse" text="No warehouse data" />
+                )}
               </div>
-            </div>
+            </section>
+
+            <section className={`ui-card ${styles.panel}`} aria-labelledby="ov-top">
+              <div className={styles.panelHead}>
+                <h2 className={styles.panelTitle} id="ov-top">Top products by value</h2>
+              </div>
+              <div className={styles.chartBody}>
+                {topProducts.length > 0 ? (
+                  <ResponsiveContainer width="100%" height={240}>
+                    <BarChart data={topProducts} margin={{ left: -4, right: 8 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke={C.grid} vertical={false} />
+                      <XAxis
+                        dataKey="name"
+                        stroke={C.axis}
+                        tick={{ ...TICK, fontSize: 10 }}
+                        tickLine={false}
+                        interval={0}
+                        angle={-45}
+                        textAnchor="end"
+                        height={60}
+                      />
+                      <YAxis stroke={C.axis} tick={TICK} tickLine={false} axisLine={false} />
+                      <Tooltip
+                        cursor={{ fill: 'var(--surface-3)' }}
+                        contentStyle={TOOLTIP_STYLE}
+                        formatter={(value: number) => formatCurrency(value)}
+                      />
+                      <Bar dataKey="value" fill={C.bar} radius={[4, 4, 0, 0]} name="Value" />
+                    </BarChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <ChartEmpty icon="leaderboard" text="No product data" />
+                )}
+              </div>
+            </section>
           </div>
 
-          {/* Recent Alerts */}
-          <div className={styles.chartCard} style={{ flex: 1 }}>
-            <div className={styles.chartHeader}>
-              <h3>
-                <span className="material-symbols-outlined">notifications_active</span>
-                Recent Alerts
-              </h3>
-              <Link href="/inventory/alerts" className={styles.viewAllLink}>View All</Link>
-            </div>
-            <div className={styles.alertsList}>
-              {alerts.length > 0 ? (
-                alerts.slice(0, 5).map((alert) => (
-                  <div key={alert.id} className={styles.alertItem}>
-                    <span className={`material-symbols-outlined ${styles.alertIcon}`} style={{
-                      color: alert.alert_type === 'out_of_stock' ? '#ef4444' : 
-                             alert.alert_type === 'low_stock' ? '#f59e0b' : '#3b82f6'
-                    }}>
-                      {alert.alert_type === 'low_stock' ? 'warning' : 
-                       alert.alert_type === 'out_of_stock' ? 'error' : 
-                       alert.alert_type === 'overstock' ? 'inventory' : 'schedule'}
-                    </span>
-                    <div className={styles.alertInfo}>
-                      <span className={styles.alertMessage}>{alert.product?.product_name || alert.product?.filename || 'Product'}</span>
-                      <span className={styles.alertType}>{alert.alert_type.replace('_', ' ')}</span>
+          {/* Health and alerts */}
+          <div className={`${styles.row} ${styles.row1to1}`}>
+            <section className={`ui-card ${styles.panel}`} aria-labelledby="ov-health">
+              <div className={styles.panelHead}>
+                <h2 className={styles.panelTitle} id="ov-health">Inventory health</h2>
+              </div>
+              <div className={styles.health}>
+                <div className={styles.gauge} role="img" aria-label={`Health score ${Math.round(health)} percent`}>
+                  <svg viewBox="0 0 100 100" className={styles.gaugeSvg} aria-hidden="true">
+                    <circle cx="50" cy="50" r="40" fill="none" strokeWidth="8" className={styles.gaugeTrack} />
+                    <circle
+                      cx="50"
+                      cy="50"
+                      r="40"
+                      fill="none"
+                      stroke={healthColor}
+                      strokeWidth="8"
+                      strokeDasharray={`${health * 2.51} 251`}
+                      strokeLinecap="round"
+                      transform="rotate(-90 50 50)"
+                    />
+                  </svg>
+                  <div className={styles.gaugeValue}>
+                    <span className={styles.gaugeNumber}>{Math.round(health)}%</span>
+                    <span className={styles.gaugeLabel}>Health score</span>
+                  </div>
+                </div>
+                <div className={styles.bars}>
+                  {[
+                    { label: 'In stock', value: healthData?.in_stock_pct || 0, color: 'var(--success)' },
+                    { label: 'Low stock', value: healthData?.low_stock_pct || 0, color: 'var(--warning)' },
+                    { label: 'Out of stock', value: healthData?.out_of_stock_pct || 0, color: 'var(--danger)' }
+                  ].map(bar => (
+                    <div key={bar.label}>
+                      <div className={styles.barLabel}>
+                        <span>{bar.label}</span>
+                        <span>{bar.value.toFixed(0)}%</span>
+                      </div>
+                      <div className={styles.barTrack}>
+                        <span className={styles.barFill} style={{ width: `${bar.value}%`, background: bar.color }} />
+                      </div>
                     </div>
-                    <span className={styles.alertQty}>Qty: {alert.current_quantity}</span>
-                  </div>
-                ))
+                  ))}
+                </div>
+              </div>
+            </section>
+
+            <section className={`ui-card ${styles.panel}`} aria-labelledby="ov-alerts">
+              <div className={styles.panelHead}>
+                <h2 className={styles.panelTitle} id="ov-alerts">Needs attention</h2>
+                <Link href="/inventory/alerts" className="ui-link">View all alerts</Link>
+              </div>
+              {alerts.length > 0 ? (
+                <ul className={styles.list}>
+                  {alerts.slice(0, 5).map((alert) => {
+                    const meta = ALERT_META[alert.alert_type] || { icon: 'schedule', tone: styles.toneInfo };
+                    return (
+                      <li key={alert.id} className={styles.listItem}>
+                        <span className={`${styles.listIcon} ${meta.tone}`}>
+                          <span className="material-symbols-outlined" aria-hidden="true">{meta.icon}</span>
+                        </span>
+                        <div className={styles.listInfo}>
+                          <span className={styles.listMain}>
+                            {alert.product?.product_name || alert.product?.filename || 'Product'}
+                          </span>
+                          <span className={styles.listSub}>{alert.alert_type.replace(/_/g, ' ')}</span>
+                        </div>
+                        <span className={styles.listEnd}>Qty {alert.current_quantity}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
               ) : (
-                <div className={styles.noAlerts}>
-                  <span className="material-symbols-outlined">check_circle</span>
+                <div className={styles.emptyInline}>
+                  <span className="material-symbols-outlined" aria-hidden="true">check_circle</span>
                   <p>No active alerts</p>
                 </div>
               )}
-            </div>
+            </section>
           </div>
+
+          {/* Recent activity */}
+          <section className={`ui-card ${styles.panel}`} aria-labelledby="ov-recent">
+            <div className={styles.panelHead}>
+              <h2 className={styles.panelTitle} id="ov-recent">Recent activity</h2>
+              <Link href="/inventory/movements" className="ui-link">View all movements</Link>
+            </div>
+            {recent.length > 0 ? (
+              <ul className={styles.list}>
+                {recent.map((m) => {
+                  const inbound = ['stock_in', 'return_in'].includes(m.movement_type);
+                  return (
+                    <li key={m.id} className={styles.listItem}>
+                      <span className={`${styles.listIcon} ${inbound ? styles.toneSuccess : styles.toneDanger}`}>
+                        <span className="material-symbols-outlined" aria-hidden="true">
+                          {inbound ? 'south_west' : 'north_east'}
+                        </span>
+                      </span>
+                      <div className={styles.listInfo}>
+                        <span className={styles.listMain}>
+                          {m.product?.product_name || m.product?.filename || 'Product'}
+                        </span>
+                        <span className={styles.listSub}>
+                          {m.movement_type.replace(/_/g, ' ')} · {m.warehouse?.name || 'N/A'} · {formatDate(m.movement_date)}
+                        </span>
+                      </div>
+                      <span className={`${styles.listEnd} ${inbound ? styles.qtyIn : styles.qtyOut}`}>
+                        {inbound ? '+' : ''}{m.quantity}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <div className={styles.emptyInline}>
+                <span className="material-symbols-outlined" aria-hidden="true" style={{ color: 'var(--faint)' }}>swap_horiz</span>
+                <p>No recent stock movements</p>
+              </div>
+            )}
+          </section>
         </div>
-      </main>
-    </div>
+      )}
+    </InventoryLayout>
   );
 }

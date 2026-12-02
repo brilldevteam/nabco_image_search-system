@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import Link from 'next/link';
+import Head from 'next/head';
 import {
   getStockLevelsReport,
   getLowStockReport,
@@ -15,12 +15,34 @@ import InventoryLayout from '@/components/InventoryLayout';
 
 type ReportType = 'stock-levels' | 'low-stock' | 'movements' | 'valuation';
 
+/* eslint-disable @typescript-eslint/no-explicit-any */
+
+const REPORTS: Array<{ id: ReportType; label: string; icon: string }> = [
+  { id: 'stock-levels', label: 'Stock levels', icon: 'inventory' },
+  { id: 'low-stock', label: 'Low stock', icon: 'warning' },
+  { id: 'movements', label: 'Movement history', icon: 'swap_horiz' },
+  { id: 'valuation', label: 'Stock valuation', icon: 'payments' }
+];
+
+const currency = new Intl.NumberFormat('en-US', {
+  style: 'currency',
+  currency: 'QAR',
+  minimumFractionDigits: 2
+});
+
+const formatCurrency = (value: number | null | undefined) =>
+  value == null ? '-' : currency.format(value);
+
+const formatNumber = (value: number) => new Intl.NumberFormat('en-US').format(value);
+
+const isInbound = (type: string) => ['stock_in', 'return_in'].includes(type);
+
 export default function ReportsPage() {
   const [activeReport, setActiveReport] = useState<ReportType>('stock-levels');
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [selectedWarehouse, setSelectedWarehouse] = useState<number | undefined>();
   const [reportData, setReportData] = useState<any>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   // Movement report filters
@@ -29,21 +51,16 @@ export default function ReportsPage() {
   const [movementType, setMovementType] = useState('');
 
   useEffect(() => {
+    const loadWarehouses = async () => {
+      try {
+        const data = await listWarehouses(true);
+        setWarehouses(data.warehouses || []);
+      } catch (err) {
+        console.error('Failed to load warehouses:', err);
+      }
+    };
     loadWarehouses();
   }, []);
-
-  useEffect(() => {
-    loadReport();
-  }, [activeReport, selectedWarehouse]);
-
-  const loadWarehouses = async () => {
-    try {
-      const data = await listWarehouses(true);
-      setWarehouses(data.warehouses || []);
-    } catch (err) {
-      console.error('Failed to load warehouses:', err);
-    }
-  };
 
   const loadReport = async () => {
     try {
@@ -73,36 +90,25 @@ export default function ReportsPage() {
 
       setReportData(data);
     } catch (err) {
+      setReportData(null);
       setError(err instanceof Error ? err.message : 'Failed to load report');
     } finally {
       setLoading(false);
     }
   };
 
-  const reports = [
-    { id: 'stock-levels' as ReportType, label: 'Stock Levels', icon: 'inventory' },
-    { id: 'low-stock' as ReportType, label: 'Low Stock', icon: 'warning' },
-    { id: 'movements' as ReportType, label: 'Movement History', icon: 'swap_horiz' },
-    { id: 'valuation' as ReportType, label: 'Stock Valuation', icon: 'payments' }
-  ];
-
-  const formatCurrency = (value: number) => {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: 'QAR',
-      minimumFractionDigits: 2
-    }).format(value);
-  };
-
-  const formatNumber = (value: number) => {
-    return new Intl.NumberFormat('en-US').format(value);
-  };
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    loadReport();
+    // Date and type filters apply with the Update button.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeReport, selectedWarehouse]);
 
   const exportToCSV = () => {
     if (!reportData?.data?.length) return;
 
     const headers = Object.keys(reportData.data[0]).join(',');
-    const rows = reportData.data.map((row: any) => 
+    const rows = reportData.data.map((row: any) =>
       Object.values(row).map(v => typeof v === 'string' && v.includes(',') ? `"${v}"` : v).join(',')
     ).join('\n');
 
@@ -113,231 +119,225 @@ export default function ReportsPage() {
     a.href = url;
     a.download = `${activeReport}-report-${new Date().toISOString().split('T')[0]}.csv`;
     a.click();
+    URL.revokeObjectURL(url);
   };
 
+  const hasRows = reportData?.data?.length > 0;
+
   return (
-    <InventoryLayout>
-    <div className={styles.container}>
-      {/* Header */}
-      <div className={styles.pageHeader}>
-        <div>
-          <Link href="/inventory" className={styles.secondaryBtn} style={{ marginBottom: '0.5rem', display: 'inline-flex' }}>
-            <span className="material-symbols-outlined">arrow_back</span>
-            Back
-          </Link>
-          <h1 className={styles.pageTitle}>
-            <span className="material-symbols-outlined">analytics</span>
-            Inventory Reports
-          </h1>
-        </div>
-        <div className={styles.pageActions}>
-          {reportData?.data?.length > 0 && (
-            <button className={styles.secondaryBtn} onClick={exportToCSV}>
-              <span className="material-symbols-outlined">download</span>
-              Export CSV
+    <InventoryLayout
+      title="Inventory reports"
+      description="Run a report, filter it by warehouse and export the result as CSV."
+      actions={
+        hasRows && (
+          <button type="button" className="ui-btn" onClick={exportToCSV}>
+            <span className="material-symbols-outlined" aria-hidden="true">download</span>
+            Export CSV
+          </button>
+        )
+      }
+    >
+      <Head>
+        <title>Inventory reports | Inventory</title>
+      </Head>
+
+      <div className={styles.stack}>
+        <div className="ui-tabs" role="tablist" aria-label="Report type" style={{ alignSelf: 'flex-start', maxWidth: '100%' }}>
+          {REPORTS.map(report => (
+            <button
+              key={report.id}
+              type="button"
+              role="tab"
+              id={`tab-${report.id}`}
+              aria-selected={activeReport === report.id}
+              aria-controls="report-panel"
+              className="ui-tab"
+              onClick={() => setActiveReport(report.id)}
+            >
+              <span className="material-symbols-outlined" aria-hidden="true">{report.icon}</span>
+              {report.label}
             </button>
+          ))}
+        </div>
+
+        <div className={`ui-card ${styles.filters}`}>
+          <div className={`ui-field ${styles.filterField}`}>
+            <label className="ui-label" htmlFor="rep-warehouse">Warehouse</label>
+            <select
+              id="rep-warehouse"
+              className="ui-select"
+              value={selectedWarehouse || ''}
+              onChange={(e) => setSelectedWarehouse(e.target.value ? Number(e.target.value) : undefined)}
+            >
+              <option value="">All warehouses</option>
+              {warehouses.map(w => (
+                <option key={w.id} value={w.id}>{w.name}</option>
+              ))}
+            </select>
+          </div>
+
+          {activeReport === 'movements' && (
+            <>
+              <div className={`ui-field ${styles.filterField}`}>
+                <label className="ui-label" htmlFor="rep-from">From date</label>
+                <input
+                  id="rep-from"
+                  type="date"
+                  className="ui-input"
+                  value={dateFrom}
+                  onChange={(e) => setDateFrom(e.target.value)}
+                />
+              </div>
+              <div className={`ui-field ${styles.filterField}`}>
+                <label className="ui-label" htmlFor="rep-to">To date</label>
+                <input
+                  id="rep-to"
+                  type="date"
+                  className="ui-input"
+                  value={dateTo}
+                  onChange={(e) => setDateTo(e.target.value)}
+                />
+              </div>
+              <div className={`ui-field ${styles.filterField}`}>
+                <label className="ui-label" htmlFor="rep-type">Movement type</label>
+                <select
+                  id="rep-type"
+                  className="ui-select"
+                  value={movementType}
+                  onChange={(e) => setMovementType(e.target.value)}
+                >
+                  <option value="">All types</option>
+                  <option value="stock_in">Stock in</option>
+                  <option value="stock_out">Stock out</option>
+                  <option value="adjustment">Adjustment</option>
+                  <option value="transfer">Transfer</option>
+                </select>
+              </div>
+              <button type="button" className="ui-btn ui-btn-primary" onClick={loadReport} disabled={loading}>
+                <span className="material-symbols-outlined" aria-hidden="true">refresh</span>
+                Update
+              </button>
+            </>
           )}
         </div>
-      </div>
 
-      {/* Report Tabs */}
-      <div className={styles.filters} style={{ gap: '0.5rem', marginBottom: '1.5rem' }}>
-        {reports.map(report => (
-          <button
-            key={report.id}
-            className={activeReport === report.id ? styles.primaryBtn : styles.secondaryBtn}
-            onClick={() => setActiveReport(report.id)}
-            style={{ flex: 'initial' }}
-          >
-            <span className="material-symbols-outlined">{report.icon}</span>
-            {report.label}
-          </button>
-        ))}
-      </div>
-
-      {/* Filters */}
-      <div className={styles.filters}>
-        <div className={styles.filterGroup}>
-          <label className={styles.filterLabel}>Warehouse</label>
-          <select
-            className={styles.filterSelect}
-            value={selectedWarehouse || ''}
-            onChange={(e) => setSelectedWarehouse(e.target.value ? Number(e.target.value) : undefined)}
-          >
-            <option value="">All Warehouses</option>
-            {warehouses.map(w => (
-              <option key={w.id} value={w.id}>{w.name}</option>
-            ))}
-          </select>
-        </div>
-
-        {activeReport === 'movements' && (
-          <>
-            <div className={styles.filterGroup}>
-              <label className={styles.filterLabel}>From Date</label>
-              <input
-                type="date"
-                className={styles.filterInput}
-                value={dateFrom}
-                onChange={(e) => setDateFrom(e.target.value)}
-              />
+        <div role="tabpanel" id="report-panel" aria-labelledby={`tab-${activeReport}`} className={styles.stack}>
+          {error && (
+            <div className="ui-alert ui-alert-danger" role="alert">
+              <span className="material-symbols-outlined" aria-hidden="true">error</span>
+              <span style={{ flex: 1 }}>{error}</span>
+              <button type="button" className="ui-btn ui-btn-sm" onClick={loadReport}>
+                Try again
+              </button>
             </div>
-            <div className={styles.filterGroup}>
-              <label className={styles.filterLabel}>To Date</label>
-              <input
-                type="date"
-                className={styles.filterInput}
-                value={dateTo}
-                onChange={(e) => setDateTo(e.target.value)}
-              />
-            </div>
-            <div className={styles.filterGroup}>
-              <label className={styles.filterLabel}>Movement Type</label>
-              <select
-                className={styles.filterSelect}
-                value={movementType}
-                onChange={(e) => setMovementType(e.target.value)}
-              >
-                <option value="">All Types</option>
-                <option value="stock_in">Stock In</option>
-                <option value="stock_out">Stock Out</option>
-                <option value="adjustment">Adjustment</option>
-                <option value="transfer">Transfer</option>
-              </select>
-            </div>
-            <button
-              className={styles.primaryBtn}
-              onClick={loadReport}
-              style={{ alignSelf: 'flex-end' }}
-            >
-              <span className="material-symbols-outlined">refresh</span>
-              Update
-            </button>
-          </>
-        )}
-      </div>
+          )}
 
-      {error && (
-        <div className={styles.errorMessage}>
-          <span className="material-symbols-outlined">error</span>
-          {error}
-        </div>
-      )}
-
-      {loading ? (
-        <div className={styles.loading}>
-          <span className="material-symbols-outlined">sync</span>
-          Loading report...
-        </div>
-      ) : reportData ? (
-        <>
-          {/* Report Summary */}
-          <div className={styles.movementSummary} style={{ marginBottom: '1.5rem' }}>
-            <div className={styles.movementStats}>
-              <div className={styles.movementStat}>
-                <span className={styles.movementIcon} style={{ color: '#3b82f6' }}>
-                  <span className="material-symbols-outlined">description</span>
-                </span>
-                <div>
-                  <span className={styles.movementLabel}>Total Items</span>
-                  <span className={styles.movementValue}>{formatNumber(reportData.total_items || reportData.total_movements || 0)}</span>
-                </div>
+          {loading ? (
+            <div className={styles.stateBlock} aria-busy="true" aria-label="Loading report">
+              <div className={styles.summaryGrid}>
+                {[0, 1, 2].map(i => (
+                  <div key={i} className={`ui-skeleton ${styles.skelStat}`} />
+                ))}
               </div>
-              {reportData.total_value !== undefined && (
-                <div className={styles.movementStat}>
-                  <span className={styles.movementIcon} style={{ color: '#10b981' }}>
-                    <span className="material-symbols-outlined">payments</span>
+              {[0, 1, 2, 3, 4].map(i => (
+                <div key={i} className={`ui-skeleton ${styles.skelRow}`} />
+              ))}
+            </div>
+          ) : reportData ? (
+            <>
+              <div className={styles.summaryGrid}>
+                <div className="ui-stat">
+                  <span className="ui-stat-label">Total items</span>
+                  <span className="ui-stat-value">
+                    {formatNumber(reportData.total_items || reportData.total_movements || 0)}
                   </span>
-                  <div>
-                    <span className={styles.movementLabel}>Total Value</span>
-                    <span className={styles.movementValue}>{formatCurrency(reportData.total_value)}</span>
-                  </div>
                 </div>
-              )}
-              {reportData.urgent_items !== undefined && (
-                <div className={styles.movementStat}>
-                  <span className={styles.movementIcon} style={{ color: '#ef4444' }}>
-                    <span className="material-symbols-outlined">error</span>
-                  </span>
-                  <div>
-                    <span className={styles.movementLabel}>Urgent (Out of Stock)</span>
-                    <span className={styles.movementValue}>{reportData.urgent_items}</span>
+                {reportData.total_value !== undefined && (
+                  <div className="ui-stat">
+                    <span className="ui-stat-label">Total value</span>
+                    <span className="ui-stat-value">{formatCurrency(reportData.total_value)}</span>
                   </div>
-                </div>
-              )}
-              <div className={styles.movementStat}>
-                <span className={styles.movementIcon} style={{ color: '#8b5cf6' }}>
-                  <span className="material-symbols-outlined">schedule</span>
-                </span>
-                <div>
-                  <span className={styles.movementLabel}>Generated</span>
-                  <span className={styles.movementValue} style={{ fontSize: '0.9rem' }}>
+                )}
+                {reportData.urgent_items !== undefined && (
+                  <div className="ui-stat">
+                    <span className="ui-stat-label">Urgent (out of stock)</span>
+                    <span className="ui-stat-value" style={{ color: reportData.urgent_items > 0 ? 'var(--danger)' : undefined }}>
+                      {reportData.urgent_items}
+                    </span>
+                  </div>
+                )}
+                <div className="ui-stat">
+                  <span className="ui-stat-label">Generated</span>
+                  <span className={`ui-stat-value ${styles.dateTime}`}>
                     {new Date(reportData.generated_at).toLocaleString()}
                   </span>
                 </div>
               </div>
-            </div>
-          </div>
 
-          {/* Report Data Table */}
-          {reportData.data?.length > 0 ? (
-            <div style={{ overflowX: 'auto' }}>
-              {activeReport === 'stock-levels' && <StockLevelsTable data={reportData.data} />}
-              {activeReport === 'low-stock' && <LowStockTable data={reportData.data} />}
-              {activeReport === 'movements' && <MovementHistoryTable data={reportData.data} summary={reportData.summary_by_type} />}
-              {activeReport === 'valuation' && <ValuationTable data={reportData.data} />}
-            </div>
-          ) : (
-            <div className={styles.emptyState} style={{ padding: '4rem', background: '#1e293b', borderRadius: '0.75rem' }}>
-              <span className="material-symbols-outlined">description</span>
-              <p>No data available for this report</p>
-            </div>
-          )}
-        </>
-      ) : null}
-    </div>
+              {hasRows ? (
+                <>
+                  {activeReport === 'movements' && <MovementSummary summary={reportData.summary_by_type} />}
+                  <div className="ui-table-wrap">
+                    {activeReport === 'stock-levels' && <StockLevelsTable data={reportData.data} />}
+                    {activeReport === 'low-stock' && <LowStockTable data={reportData.data} />}
+                    {activeReport === 'movements' && <MovementHistoryTable data={reportData.data} />}
+                    {activeReport === 'valuation' && <ValuationTable data={reportData.data} />}
+                  </div>
+                </>
+              ) : (
+                <div className="ui-empty">
+                  <span className="material-symbols-outlined ui-empty-icon" aria-hidden="true">description</span>
+                  <h2>No data for this report</h2>
+                  <p>Try another warehouse or a wider date range.</p>
+                </div>
+              )}
+            </>
+          ) : null}
+        </div>
+      </div>
     </InventoryLayout>
   );
 }
 
+function stockBadge(status: string) {
+  if (status === 'Out of Stock') return 'ui-badge-danger';
+  if (status === 'Low Stock') return 'ui-badge-warning';
+  return 'ui-badge-success';
+}
+
 function StockLevelsTable({ data }: { data: any[] }) {
   return (
-    <table className={styles.dataTable}>
+    <table className="ui-table">
+      <caption className="ui-sr-only">Stock levels</caption>
       <thead>
         <tr>
-          <th>Product</th>
-          <th>SKU</th>
-          <th>Warehouse</th>
-          <th>Category</th>
-          <th>On Hand</th>
-          <th>Reserved</th>
-          <th>Available</th>
-          <th>Reorder Point</th>
-          <th>Status</th>
-          <th>Value</th>
+          <th scope="col">Product</th>
+          <th scope="col">SKU</th>
+          <th scope="col">Warehouse</th>
+          <th scope="col">Category</th>
+          <th scope="col" className="ui-num">On hand</th>
+          <th scope="col" className="ui-num">Reserved</th>
+          <th scope="col" className="ui-num">Available</th>
+          <th scope="col" className="ui-num">Reorder point</th>
+          <th scope="col">Status</th>
+          <th scope="col" className="ui-num">Value</th>
         </tr>
       </thead>
       <tbody>
         {data.map((row, i) => (
           <tr key={i}>
-            <td><span className={styles.productName}>{row.product_name || 'N/A'}</span></td>
-            <td style={{ fontFamily: 'monospace', fontSize: '0.85rem', color: '#94a3b8' }}>{row.sku || '-'}</td>
+            <td className={styles.productName}>{row.product_name || 'N/A'}</td>
+            <td className={`ui-mono ${styles.muted}`}>{row.sku || '-'}</td>
             <td>{row.warehouse || '-'}</td>
             <td>{row.category || '-'}</td>
-            <td style={{ fontWeight: 600 }}>{row.quantity_on_hand}</td>
-            <td>{row.quantity_reserved}</td>
-            <td>{row.quantity_available}</td>
-            <td>{row.reorder_point}</td>
+            <td className={`ui-num ${styles.strong}`}>{row.quantity_on_hand}</td>
+            <td className="ui-num">{row.quantity_reserved}</td>
+            <td className="ui-num">{row.quantity_available}</td>
+            <td className="ui-num">{row.reorder_point}</td>
             <td>
-              <span className={`${styles.statusBadge} ${
-                row.status === 'Out of Stock' ? styles.statusDanger :
-                row.status === 'Low Stock' ? styles.statusWarning :
-                styles.statusSuccess
-              }`}>
-                {row.status}
-              </span>
+              <span className={`ui-badge ${stockBadge(row.status)}`}>{row.status}</span>
             </td>
-            <td>${row.value.toLocaleString('en-US', { minimumFractionDigits: 2 })}</td>
+            <td className="ui-num">{formatCurrency(row.value)}</td>
           </tr>
         ))}
       </tbody>
@@ -347,37 +347,36 @@ function StockLevelsTable({ data }: { data: any[] }) {
 
 function LowStockTable({ data }: { data: any[] }) {
   return (
-    <table className={styles.dataTable}>
+    <table className="ui-table">
+      <caption className="ui-sr-only">Low stock items</caption>
       <thead>
         <tr>
-          <th>Product</th>
-          <th>SKU</th>
-          <th>Warehouse</th>
-          <th>Supplier</th>
-          <th>On Hand</th>
-          <th>Reorder Point</th>
-          <th>Shortage</th>
-          <th>Reorder Qty</th>
-          <th>Status</th>
+          <th scope="col">Product</th>
+          <th scope="col">SKU</th>
+          <th scope="col">Warehouse</th>
+          <th scope="col">Supplier</th>
+          <th scope="col" className="ui-num">On hand</th>
+          <th scope="col" className="ui-num">Reorder point</th>
+          <th scope="col" className="ui-num">Shortage</th>
+          <th scope="col" className="ui-num">Reorder qty</th>
+          <th scope="col">Status</th>
         </tr>
       </thead>
       <tbody>
         {data.map((row, i) => (
           <tr key={i}>
-            <td><span className={styles.productName}>{row.product_name || 'N/A'}</span></td>
-            <td style={{ fontFamily: 'monospace', fontSize: '0.85rem', color: '#94a3b8' }}>{row.sku || '-'}</td>
+            <td className={styles.productName}>{row.product_name || 'N/A'}</td>
+            <td className={`ui-mono ${styles.muted}`}>{row.sku || '-'}</td>
             <td>{row.warehouse || '-'}</td>
             <td>{row.supplier || '-'}</td>
-            <td style={{ fontWeight: 600, color: row.quantity_on_hand === 0 ? '#ef4444' : '#f59e0b' }}>
+            <td className={`ui-num ${row.quantity_on_hand === 0 ? styles.qtyNegative : styles.qtyWarning}`}>
               {row.quantity_on_hand}
             </td>
-            <td>{row.reorder_point}</td>
-            <td style={{ color: '#ef4444', fontWeight: 600 }}>{row.shortage}</td>
-            <td>{row.reorder_quantity}</td>
+            <td className="ui-num">{row.reorder_point}</td>
+            <td className={`ui-num ${styles.qtyNegative}`}>{row.shortage}</td>
+            <td className="ui-num">{row.reorder_quantity}</td>
             <td>
-              <span className={`${styles.statusBadge} ${
-                row.status === 'Out of Stock' ? styles.statusDanger : styles.statusWarning
-              }`}>
+              <span className={`ui-badge ${row.status === 'Out of Stock' ? 'ui-badge-danger' : 'ui-badge-warning'}`}>
                 {row.status}
               </span>
             </td>
@@ -388,125 +387,107 @@ function LowStockTable({ data }: { data: any[] }) {
   );
 }
 
-function MovementHistoryTable({ data, summary }: { data: any[], summary: any }) {
+function MovementSummary({ summary }: { summary: any }) {
+  if (!summary || Object.keys(summary).length === 0) return null;
   return (
-    <>
-      {summary && Object.keys(summary).length > 0 && (
-        <div style={{ marginBottom: '1.5rem', display: 'flex', flexWrap: 'wrap', gap: '1rem' }}>
-          {Object.entries(summary).map(([type, stats]: [string, any]) => (
-            <div key={type} style={{ 
-              padding: '1rem', 
-              background: '#1e293b', 
-              borderRadius: '0.5rem',
-              border: '1px solid #334155',
-              minWidth: '150px'
-            }}>
-              <div style={{ fontSize: '0.75rem', color: '#64748b', textTransform: 'uppercase', marginBottom: '0.25rem' }}>
-                {type.replace('_', ' ')}
-              </div>
-              <div style={{ fontSize: '1.25rem', fontWeight: 600, color: '#f8fafc' }}>{stats.count} txns</div>
-              <div style={{ fontSize: '0.85rem', color: '#94a3b8' }}>
-                {stats.total_quantity} units • ${stats.total_value.toLocaleString()}
-              </div>
-            </div>
-          ))}
+    <div className={styles.summaryGrid}>
+      {Object.entries(summary).map(([type, stats]: [string, any]) => (
+        <div key={type} className="ui-stat">
+          <span className="ui-stat-label" style={{ textTransform: 'capitalize' }}>
+            {type.replace(/_/g, ' ')}
+          </span>
+          <span className="ui-stat-value">{stats.count} txns</span>
+          <span className="ui-stat-note">
+            {stats.total_quantity} units · {formatCurrency(stats.total_value)}
+          </span>
         </div>
-      )}
-      <table className={styles.dataTable}>
-        <thead>
-          <tr>
-            <th>Reference</th>
-            <th>Date</th>
-            <th>Type</th>
-            <th>Product</th>
-            <th>SKU</th>
-            <th>Warehouse</th>
-            <th>Quantity</th>
-            <th>Unit Cost</th>
-            <th>Total Cost</th>
-            <th>By</th>
+      ))}
+    </div>
+  );
+}
+
+function MovementHistoryTable({ data }: { data: any[] }) {
+  return (
+    <table className="ui-table">
+      <caption className="ui-sr-only">Movement history</caption>
+      <thead>
+        <tr>
+          <th scope="col">Reference</th>
+          <th scope="col">Date</th>
+          <th scope="col">Type</th>
+          <th scope="col">Product</th>
+          <th scope="col">SKU</th>
+          <th scope="col">Warehouse</th>
+          <th scope="col" className="ui-num">Quantity</th>
+          <th scope="col" className="ui-num">Unit cost</th>
+          <th scope="col" className="ui-num">Total cost</th>
+          <th scope="col">By</th>
+        </tr>
+      </thead>
+      <tbody>
+        {data.map((row, i) => (
+          <tr key={i}>
+            <td className={`ui-mono ${styles.muted}`}>{row.reference_number}</td>
+            <td style={{ whiteSpace: 'nowrap' }}>
+              {row.movement_date ? new Date(row.movement_date).toLocaleDateString() : '-'}
+            </td>
+            <td>
+              <span className={`ui-badge ${isInbound(row.movement_type) ? 'ui-badge-success' : 'ui-badge-danger'}`} style={{ textTransform: 'capitalize' }}>
+                {row.movement_type.replace(/_/g, ' ')}
+              </span>
+            </td>
+            <td className={styles.productName}>{row.product_name || 'N/A'}</td>
+            <td className={`ui-mono ${styles.muted}`}>{row.sku || '-'}</td>
+            <td>{row.warehouse || '-'}</td>
+            <td className={`ui-num ${isInbound(row.movement_type) ? styles.qtyPositive : styles.qtyNegative}`}>
+              {isInbound(row.movement_type) ? '+' : ''}{row.quantity}
+            </td>
+            <td className="ui-num">{formatCurrency(row.unit_cost)}</td>
+            <td className="ui-num">{formatCurrency(row.total_cost)}</td>
+            <td className={styles.muted}>{row.performed_by || '-'}</td>
           </tr>
-        </thead>
-        <tbody>
-          {data.map((row, i) => (
-            <tr key={i}>
-              <td style={{ fontFamily: 'monospace', fontSize: '0.8rem', color: '#94a3b8' }}>{row.reference_number}</td>
-              <td style={{ fontSize: '0.85rem' }}>{row.movement_date ? new Date(row.movement_date).toLocaleDateString() : '-'}</td>
-              <td>
-                <span className={styles.statusBadge} style={{
-                  background: ['stock_in', 'return_in'].includes(row.movement_type) ? 'rgba(16, 185, 129, 0.2)' : 'rgba(239, 68, 68, 0.2)',
-                  color: ['stock_in', 'return_in'].includes(row.movement_type) ? '#10b981' : '#ef4444',
-                  textTransform: 'capitalize'
-                }}>
-                  {row.movement_type.replace('_', ' ')}
-                </span>
-              </td>
-              <td><span className={styles.productName}>{row.product_name || 'N/A'}</span></td>
-              <td style={{ fontFamily: 'monospace', fontSize: '0.85rem', color: '#94a3b8' }}>{row.sku || '-'}</td>
-              <td>{row.warehouse || '-'}</td>
-              <td style={{ 
-                fontWeight: 600, 
-                color: ['stock_in', 'return_in'].includes(row.movement_type) ? '#10b981' : '#ef4444'
-              }}>
-                {['stock_in', 'return_in'].includes(row.movement_type) ? '+' : ''}{row.quantity}
-              </td>
-              <td>${row.unit_cost.toFixed(2)}</td>
-              <td>${row.total_cost.toFixed(2)}</td>
-              <td style={{ fontSize: '0.85rem', color: '#94a3b8' }}>{row.performed_by || '-'}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </>
+        ))}
+      </tbody>
+    </table>
   );
 }
 
 function ValuationTable({ data }: { data: any[] }) {
+  const totalValue = data.reduce((sum, r) => sum + r.total_value, 0);
   return (
-    <table className={styles.dataTable}>
+    <table className="ui-table">
+      <caption className="ui-sr-only">Stock valuation</caption>
       <thead>
         <tr>
-          <th>Product</th>
-          <th>SKU</th>
-          <th>Warehouse</th>
-          <th>Category</th>
-          <th>Quantity</th>
-          <th>Avg Cost</th>
-          <th>Total Value</th>
-          <th>% of Total</th>
+          <th scope="col">Product</th>
+          <th scope="col">SKU</th>
+          <th scope="col">Warehouse</th>
+          <th scope="col">Category</th>
+          <th scope="col" className="ui-num">Quantity</th>
+          <th scope="col" className="ui-num">Avg cost</th>
+          <th scope="col" className="ui-num">Total value</th>
+          <th scope="col">Share of total</th>
         </tr>
       </thead>
       <tbody>
         {data.map((row, i) => {
-          const totalValue = data.reduce((sum, r) => sum + r.total_value, 0);
-          const percentage = ((row.total_value / totalValue) * 100).toFixed(1);
+          const percentage = totalValue > 0 ? ((row.total_value / totalValue) * 100).toFixed(1) : '0.0';
           return (
             <tr key={i}>
-              <td><span className={styles.productName}>{row.product_name || 'N/A'}</span></td>
-              <td style={{ fontFamily: 'monospace', fontSize: '0.85rem', color: '#94a3b8' }}>{row.sku || '-'}</td>
+              <td className={styles.productName}>{row.product_name || 'N/A'}</td>
+              <td className={`ui-mono ${styles.muted}`}>{row.sku || '-'}</td>
               <td>{row.warehouse || '-'}</td>
               <td>{row.category || '-'}</td>
-              <td style={{ fontWeight: 600 }}>{row.quantity}</td>
-              <td>${row.average_cost.toFixed(2)}</td>
-              <td style={{ fontWeight: 600, color: '#10b981' }}>${row.total_value.toLocaleString('en-US', { minimumFractionDigits: 2 })}</td>
+              <td className={`ui-num ${styles.strong}`}>{row.quantity}</td>
+              <td className="ui-num">{formatCurrency(row.average_cost)}</td>
+              <td className={`ui-num ${styles.strong}`}>{formatCurrency(row.total_value)}</td>
               <td>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <div style={{ 
-                    width: '60px', 
-                    height: '6px', 
-                    background: '#334155', 
-                    borderRadius: '3px',
-                    overflow: 'hidden'
-                  }}>
-                    <div style={{ 
-                      width: `${percentage}%`, 
-                      height: '100%', 
-                      background: '#3b82f6',
-                      borderRadius: '3px'
-                    }} />
-                  </div>
-                  <span style={{ fontSize: '0.85rem', color: '#94a3b8' }}>{percentage}%</span>
-                </div>
+                <span className={styles.share}>
+                  <span className={styles.shareTrack} aria-hidden="true">
+                    <span className={styles.shareFill} style={{ width: `${percentage}%` }} />
+                  </span>
+                  <span className={`${styles.muted} ui-num`} style={{ textAlign: 'left' }}>{percentage}%</span>
+                </span>
               </td>
             </tr>
           );

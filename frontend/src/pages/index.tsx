@@ -6,396 +6,231 @@ import styles from "@/styles/Home.module.css";
 const capabilities = [
   {
     icon: "image_search",
-    eyebrow: "Visual intelligence",
     title: "Search from any image",
     description:
-      "Upload a photo, crop, screenshot, or catalog image and surface the closest furniture matches in seconds.",
-    visual: "search",
+      "Upload a photo, crop or screenshot and get the closest matches from the catalog, ranked by similarity.",
   },
   {
-    icon: "view_in_ar",
-    eyebrow: "Catalog clarity",
+    icon: "compare",
     title: "Compare every detail",
     description:
-      "Review similarity scores, product metadata, brands, pricing, and design attributes in one focused view.",
-    visual: "compare",
+      "Review similarity scores, brands, pricing and product attributes side by side in one view.",
   },
   {
     icon: "inventory_2",
-    eyebrow: "Inventory control",
-    title: "Know what is available",
+    title: "Know what is in stock",
     description:
-      "Connect visual discovery to warehouse stock, movements, suppliers, purchase orders, and low-stock alerts.",
-    visual: "inventory",
+      "Connect each match to warehouse stock, movements, suppliers, purchase orders and low-stock alerts.",
   },
   {
     icon: "monitoring",
-    eyebrow: "Live operations",
-    title: "See the complete picture",
+    title: "See the whole operation",
     description:
-      "Track catalog growth, inventory health, stock valuation, and activity from a single operational dashboard.",
-    visual: "analytics",
+      "Track catalog growth, inventory health and stock value from a single dashboard.",
   },
 ];
 
 const steps = [
   {
-    number: "01",
     icon: "add_photo_alternate",
-    title: "Upload",
-    description: "Drop in any furniture reference image.",
+    title: "Upload a reference",
+    description: "Use any furniture photo, from a customer message or a supplier brochure.",
   },
   {
-    number: "02",
     icon: "neurology",
-    title: "Analyze",
-    description: "CLIP converts visual details into a searchable signature.",
+    title: "Match visually",
+    description: "CLIP turns the image into a visual signature and compares it with every product.",
   },
   {
-    number: "03",
-    icon: "travel_explore",
-    title: "Discover",
-    description: "Review ranked products and continue into live inventory.",
+    icon: "fact_check",
+    title: "Check stock",
+    description: "Open a match to see price, attributes and the units available now.",
   },
 ];
 
-const metrics = [
-  { value: "512", label: "visual dimensions analyzed" },
-  { value: "< 1 min", label: "from image to ranked matches" },
-  { value: "1 view", label: "for catalog and inventory" },
+const matches = [
+  { name: "Lounge chair, fabric", sku: "NAB-LC-204", score: "94%" },
+  { name: "Accent chair, boucle", sku: "NAB-AC-118", score: "89%" },
+  { name: "Club chair, leather", sku: "NAB-CC-071", score: "84%" },
+];
+
+const links = [
+  { href: "/search", label: "Search" },
+  { href: "/dashboard", label: "Products" },
+  { href: "/inventory", label: "Inventory" },
+  { href: "/upload", label: "Upload" },
 ];
 
 export default function Home() {
   return (
     <main className={styles.page}>
-      <section className={styles.hero}>
-        <div className={styles.ambientGlow} aria-hidden="true" />
-        <div className={styles.gridGlow} aria-hidden="true" />
-
+      <section className={styles.hero} aria-labelledby="home-title">
         <div className={styles.heroCopy}>
-          <div className={styles.eyebrow}>
-            <span className={styles.eyebrowDot} />
-            NABCO visual catalog intelligence
-          </div>
-
-          <h1 className={styles.heroTitle}>
-            Find the right furniture.
-            <span>From a single image.</span>
+          <p className={styles.kicker}>
+            <span className={styles.kickerDot} aria-hidden="true" />
+            Visual catalog and inventory
+          </p>
+          <h1 id="home-title" className={styles.title}>
+            Find the right furniture from a single image
           </h1>
-
-          <p className={styles.heroDescription}>
-            Turn any furniture photo into a fast, accurate catalog search—then
-            move from visual match to live stock without breaking your flow.
+          <p className={styles.lead}>
+            Search the NABCO catalog with a photo, then go straight from the
+            closest match to live stock, without switching tools.
           </p>
-
-          <div className={styles.heroActions}>
-            <Link href="/search" className={styles.primaryButton}>
+          <div className={styles.actions}>
+            <Link href="/search" className="ui-btn ui-btn-primary">
               Search with an image
-              <span className="material-symbols-outlined">arrow_outward</span>
-            </Link>
-            <Link href="/dashboard" className={styles.secondaryButton}>
-              Explore the catalog
-              <span className="material-symbols-outlined">east</span>
-            </Link>
-          </div>
-
-          <div className={styles.heroMeta}>
-            <span>
-              <span className="material-symbols-outlined">verified</span>
-              CLIP-powered matching
-            </span>
-            <span>
-              <span className="material-symbols-outlined">database</span>
-              Live PostgreSQL catalog
-            </span>
-            <span>
-              <span className="material-symbols-outlined">lock</span>
-              Private local workflow
-            </span>
-          </div>
-        </div>
-
-        <div className={styles.productStage}>
-          <div className={styles.stageChrome}>
-            <div className={styles.windowDots}>
-              <span />
-              <span />
-              <span />
-            </div>
-            <div className={styles.stageLabel}>
-              <span className={styles.liveDot} />
-              Visual search
-            </div>
-            <span className="material-symbols-outlined">more_horiz</span>
-          </div>
-
-          <div className={styles.stageBody}>
-            <div className={styles.queryPanel}>
-              <div className={styles.queryHeader}>
-                <div>
-                  <span className={styles.panelKicker}>Query image</span>
-                  <strong>Reference lounge chair</strong>
-                </div>
-                <span className="material-symbols-outlined">tune</span>
-              </div>
-              <div className={styles.chairScene}>
-                <span className={styles.scanLine} />
-                <span className={styles.scanCornerOne} />
-                <span className={styles.scanCornerTwo} />
-                <span className={styles.chairBack} />
-                <span className={styles.chairSeat} />
-                <span className={styles.chairLegOne} />
-                <span className={styles.chairLegTwo} />
-                <div className={styles.scanBadge}>
-                  <span className="material-symbols-outlined">center_focus_strong</span>
-                  Visual signature ready
-                </div>
-              </div>
-            </div>
-
-            <div className={styles.resultsPanel}>
-              <div className={styles.resultsHeader}>
-                <div>
-                  <span className={styles.panelKicker}>Closest matches</span>
-                  <strong>24 products found</strong>
-                </div>
-                <span className={styles.processingBadge}>0.82 sec</span>
-              </div>
-
-              <div className={styles.resultList}>
-                {[
-                  ["01", "Arden Lounge Chair", "94%", "NAB-LC-204"],
-                  ["02", "Milo Accent Chair", "89%", "NAB-AC-118"],
-                  ["03", "Noor Club Chair", "84%", "NAB-CC-071"],
-                ].map(([rank, name, score, sku], index) => (
-                  <div
-                    className={`${styles.resultRow} ${
-                      index === 0 ? styles.resultRowActive : ""
-                    }`}
-                    key={sku}
-                  >
-                    <span className={styles.resultRank}>{rank}</span>
-                    <span className={styles.resultThumb}>
-                      <span className="material-symbols-outlined">chair</span>
-                    </span>
-                    <span className={styles.resultDetails}>
-                      <strong>{name}</strong>
-                      <small>{sku}</small>
-                    </span>
-                    <span className={styles.resultScore}>{score}</span>
-                  </div>
-                ))}
-              </div>
-
-              <div className={styles.resultsFooter}>
-                <span>
-                  <span className="material-symbols-outlined">inventory</span>
-                  18 units in stock
-                </span>
-                <Link href="/search">View all matches</Link>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section className={styles.trustStrip} aria-label="Platform highlights">
-        <p>One connected workspace for the NABCO team</p>
-        <div className={styles.trustItems}>
-          <span><span className="material-symbols-outlined">image_search</span> Visual Search</span>
-          <span><span className="material-symbols-outlined">category</span> Product Catalog</span>
-          <span><span className="material-symbols-outlined">warehouse</span> Warehouses</span>
-          <span><span className="material-symbols-outlined">local_shipping</span> Suppliers</span>
-          <span><span className="material-symbols-outlined">analytics</span> Reports</span>
-        </div>
-      </section>
-
-      <section className={styles.section}>
-        <div className={`${styles.sectionHeading} ${styles.capabilityHeading}`}>
-          <span className={styles.sectionEyebrow}>Platform capabilities</span>
-          <h2>
-            Everything you need to move from
-            <em> inspiration to inventory.</em>
-          </h2>
-          <p>
-            Search visually, understand every match, and act on live catalog
-            and stock information from one purpose-built system.
-          </p>
-        </div>
-
-        <div className={styles.capabilityGrid}>
-          {capabilities.map((capability) => (
-            <article className={styles.capabilityCard} key={capability.title}>
-              <div className={styles.cardTopline}>
-                <span className={styles.cardIcon}>
-                  <span className="material-symbols-outlined">{capability.icon}</span>
-                </span>
-                <span>{capability.eyebrow}</span>
-              </div>
-
-              <div className={`${styles.cardVisual} ${styles[capability.visual]}`}>
-                {capability.visual === "search" && (
-                  <>
-                    <span className={styles.visualTarget}>
-                      <span className="material-symbols-outlined">chair</span>
-                    </span>
-                    <span className={styles.visualSearchLine} />
-                    <span className={styles.visualMatchOne}>96%</span>
-                    <span className={styles.visualMatchTwo}>88%</span>
-                    <span className={styles.visualMatchThree}>81%</span>
-                  </>
-                )}
-                {capability.visual === "compare" && (
-                  <>
-                    <div className={styles.compareBefore}>
-                      <span>Reference</span>
-                      <span className="material-symbols-outlined">weekend</span>
-                    </div>
-                    <div className={styles.compareAfter}>
-                      <span>Catalog match</span>
-                      <span className="material-symbols-outlined">chair</span>
-                    </div>
-                    <span className={styles.compareScore}>92% similar</span>
-                  </>
-                )}
-                {capability.visual === "inventory" && (
-                  <div className={styles.stockBars}>
-                    {[72, 42, 88, 58, 94, 68].map((height, index) => (
-                      <span key={height} style={{ height: `${height}%` }}>
-                        {index === 4 && <small>94</small>}
-                      </span>
-                    ))}
-                  </div>
-                )}
-                {capability.visual === "analytics" && (
-                  <>
-                    <div className={styles.metricOrb}>
-                      <strong>92%</strong>
-                      <span>healthy stock</span>
-                    </div>
-                    <div className={styles.metricList}>
-                      <span><i /> Available</span>
-                      <span><i /> Low stock</span>
-                      <span><i /> Reserved</span>
-                    </div>
-                  </>
-                )}
-              </div>
-
-              <h3>{capability.title}</h3>
-              <p>{capability.description}</p>
-              <span className={styles.cardLink}>
-                Explore capability
-                <span className="material-symbols-outlined">arrow_forward</span>
+              <span className="material-symbols-outlined" aria-hidden="true">
+                arrow_forward
               </span>
-            </article>
-          ))}
+            </Link>
+            <Link href="/dashboard" className="ui-btn">
+              Browse products
+            </Link>
+          </div>
+          <ul className={styles.facts}>
+            <li>
+              <span className="material-symbols-outlined" aria-hidden="true">
+                check_circle
+              </span>
+              CLIP-based matching
+            </li>
+            <li>
+              <span className="material-symbols-outlined" aria-hidden="true">
+                check_circle
+              </span>
+              Live catalog data
+            </li>
+            <li>
+              <span className="material-symbols-outlined" aria-hidden="true">
+                check_circle
+              </span>
+              Internal use only
+            </li>
+          </ul>
         </div>
-      </section>
 
-      <section className={`${styles.section} ${styles.workflowSection}`}>
-        <div className={styles.sectionHeading}>
-          <span className={styles.sectionEyebrow}>How it works</span>
-          <h2>
-            From visual reference to
-            <em> confident decision.</em>
-          </h2>
-          <p>Three clear steps. No manual catalog hunting.</p>
-        </div>
-
-        <div className={styles.stepsGrid}>
-          {steps.map((step, index) => (
-            <article
-              className={`${styles.stepCard} ${
-                index === 2 ? styles.stepCardActive : ""
-              }`}
-              key={step.number}
-            >
-              <div className={styles.stepHeader}>
-                <span className="material-symbols-outlined">{step.icon}</span>
-                <strong>{step.number}</strong>
+        <div className={styles.preview} role="img" aria-label="Illustration of a visual search with ranked product matches">
+          <div className={styles.previewBar}>
+            <span className={styles.previewTitle}>Visual search</span>
+            <span className="ui-badge ui-badge-brand">24 matches</span>
+          </div>
+          <div className={styles.previewBody}>
+            <div className={styles.query}>
+              <span className={styles.queryLabel}>Query image</span>
+              <div className={styles.queryFrame}>
+                <span className="material-symbols-outlined" aria-hidden="true">
+                  chair
+                </span>
+                <span className={styles.corner} data-pos="tl" />
+                <span className={styles.corner} data-pos="tr" />
+                <span className={styles.corner} data-pos="bl" />
+                <span className={styles.corner} data-pos="br" />
               </div>
-              <div>
-                <h3>{step.title}</h3>
-                <p>{step.description}</p>
-              </div>
-              {index < steps.length - 1 && (
-                <span className={styles.stepConnector} aria-hidden="true" />
-              )}
-            </article>
-          ))}
-        </div>
-      </section>
-
-      <section className={styles.metricsSection}>
-        <div className={styles.metricsCopy}>
-          <span className={styles.sectionEyebrow}>Built for daily operations</span>
-          <h2>More signal. Less searching.</h2>
-          <p>
-            A focused internal platform that gives catalog, sales, and inventory
-            teams the same source of visual truth.
-          </p>
-          <Link href="/inventory" className={styles.textLink}>
-            Open inventory intelligence
-            <span className="material-symbols-outlined">arrow_outward</span>
-          </Link>
-        </div>
-        <div className={styles.metricsGrid}>
-          {metrics.map((metric) => (
-            <div className={styles.metricCard} key={metric.label}>
-              <strong>{metric.value}</strong>
-              <span>{metric.label}</span>
             </div>
-          ))}
+            <ol className={styles.results}>
+              {matches.map((m, i) => (
+                <li key={m.sku} className={i === 0 ? styles.resultTop : styles.result}>
+                  <span className={styles.thumb}>
+                    <span className="material-symbols-outlined" aria-hidden="true">
+                      chair
+                    </span>
+                  </span>
+                  <span className={styles.resultText}>
+                    <strong>{m.name}</strong>
+                    <small className="ui-mono">{m.sku}</small>
+                  </span>
+                  <span className={styles.score}>{m.score}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
+          <div className={styles.previewFoot}>
+            <span className="material-symbols-outlined" aria-hidden="true">
+              inventory
+            </span>
+            18 units in stock for the top match
+          </div>
         </div>
       </section>
 
-      <section className={styles.finalCta}>
-        <div className={styles.ctaGlow} aria-hidden="true" />
-        <div className={styles.finalCtaLogo}>
-          <Image
-            src="/nabco.png"
-            alt="NABCO Furniture Centre"
-            width={170}
-            height={54}
-          />
+      <section className={styles.section} aria-labelledby="capabilities-title">
+        <div className={styles.sectionHead}>
+          <p className="ui-eyebrow">What it does</p>
+          <h2 id="capabilities-title" className={styles.h2}>
+            From inspiration to inventory in one workspace
+          </h2>
+          <p className={styles.sectionLead}>
+            Search visually, understand each match and act on current catalog
+            and stock information.
+          </p>
         </div>
-        <h2>
-          See the match.
-          <em> Know the stock.</em>
-        </h2>
-        <p>
-          Start with an image and move directly into the information your team
-          needs to act.
-        </p>
-        <div className={styles.heroActions}>
-          <Link href="/search" className={styles.primaryButton}>
-            Start visual search
-            <span className="material-symbols-outlined">arrow_outward</span>
+        <ul className={styles.capGrid}>
+          {capabilities.map((c) => (
+            <li key={c.title} className={`ui-card ${styles.cap}`}>
+              <span className={styles.capIcon}>
+                <span className="material-symbols-outlined" aria-hidden="true">
+                  {c.icon}
+                </span>
+              </span>
+              <h3>{c.title}</h3>
+              <p>{c.description}</p>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className={styles.section} aria-labelledby="steps-title">
+        <div className={styles.sectionHead}>
+          <p className="ui-eyebrow">How it works</p>
+          <h2 id="steps-title" className={styles.h2}>
+            Three steps from photo to decision
+          </h2>
+        </div>
+        <ol className={styles.steps}>
+          {steps.map((s, i) => (
+            <li key={s.title} className={styles.step}>
+              <span className={styles.stepNum}>{i + 1}</span>
+              <div>
+                <h3>
+                  <span className="material-symbols-outlined" aria-hidden="true">
+                    {s.icon}
+                  </span>
+                  {s.title}
+                </h3>
+                <p>{s.description}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      <section className={styles.cta} aria-labelledby="cta-title">
+        <Image src="/nabco.png" alt="NABCO Furniture Centre" width={150} height={48} />
+        <h2 id="cta-title">See the match, then check the stock</h2>
+        <p>Start with an image, or add new products to the catalog first.</p>
+        <div className={styles.actions}>
+          <Link href="/search" className={`ui-btn ${styles.ctaPrimary}`}>
+            Start a visual search
+            <span className="material-symbols-outlined" aria-hidden="true">
+              arrow_forward
+            </span>
           </Link>
-          <Link href="/upload" className={styles.secondaryButton}>
-            Add catalog products
+          <Link href="/upload" className={`ui-btn ${styles.ctaSecondary}`}>
+            Add products
           </Link>
         </div>
       </section>
 
       <footer className={styles.footer}>
-        <div>
-          <Image
-            src="/nabco.png"
-            alt="NABCO Furniture Centre"
-            width={130}
-            height={42}
-          />
-          <p>Visual catalog and inventory intelligence for NABCO Furniture.</p>
-        </div>
-        <div className={styles.footerLinks}>
-          <Link href="/search">Search</Link>
-          <Link href="/dashboard">Products</Link>
-          <Link href="/inventory">Inventory</Link>
-          <Link href="/upload">Upload</Link>
-        </div>
-        <span className={styles.footerNote}>NABCO internal system</span>
+        <p>NABCO Furniture Centre, Qatar. Internal catalog and inventory system.</p>
+        <nav aria-label="Footer">
+          {links.map((l) => (
+            <Link key={l.href} href={l.href}>
+              {l.label}
+            </Link>
+          ))}
+        </nav>
       </footer>
     </main>
   );

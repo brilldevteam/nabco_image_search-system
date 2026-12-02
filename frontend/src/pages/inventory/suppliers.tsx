@@ -1,198 +1,267 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import Link from 'next/link';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import Head from 'next/head';
 import {
   listSuppliers,
   createSupplier,
   updateSupplier,
   Supplier
 } from '@/lib/inventoryApi';
-import styles from '@/styles/Inventory.module.css';
 import InventoryLayout from '@/components/InventoryLayout';
+import Modal from '@/components/Modal';
+import Page from '@/components/Page';
+import styles from '@/styles/InventoryTables.module.css';
+
+type LoadResult = { key: string; suppliers: Supplier[]; error: string };
 
 export default function SuppliersPage() {
-  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
   const [search, setSearch] = useState('');
-  const [showModal, setShowModal] = useState(false);
-  const [editingSupplier, setEditingSupplier] = useState<Supplier | null>(null);
+  const [debounced, setDebounced] = useState('');
+  const [reload, setReload] = useState(0);
+  const [result, setResult] = useState<LoadResult | null>(null);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<Supplier | null>(null);
+  const [toast, setToast] = useState('');
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const key = `${debounced}|${reload}`;
+
+  const showToast = useCallback((message: string) => {
+    setToast(message);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(''), 3800);
+  }, []);
 
   useEffect(() => {
-    loadSuppliers();
+    const timer = setTimeout(() => setDebounced(search.trim()), 300);
+    return () => clearTimeout(timer);
   }, [search]);
 
-  const loadSuppliers = async () => {
-    try {
-      setLoading(true);
-      const data = await listSuppliers(search || undefined, true);
-      setSuppliers(data.suppliers || []);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load suppliers');
-    } finally {
-      setLoading(false);
-    }
+  useEffect(() => {
+    let cancelled = false;
+    listSuppliers(debounced || undefined, true)
+      .then((data) => {
+        if (!cancelled) setResult({ key, suppliers: data.suppliers || [], error: '' });
+      })
+      .catch((err) => {
+        console.error(err);
+        if (!cancelled) {
+          setResult({
+            key,
+            suppliers: [],
+            error: err instanceof Error && err.message ? err.message : 'The suppliers did not load.'
+          });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [key, debounced]);
+
+  useEffect(
+    () => () => {
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+    },
+    []
+  );
+
+  const initialLoad = result === null;
+  const refreshing = result !== null && result.key !== key;
+  const suppliers = result?.suppliers ?? [];
+  const loadError = result && !refreshing ? result.error : '';
+  const searching = debounced !== '';
+
+  const openCreate = () => {
+    setEditing(null);
+    setModalOpen(true);
   };
 
-  const handleEdit = (supplier: Supplier) => {
-    setEditingSupplier(supplier);
-    setShowModal(true);
+  const openEdit = (supplier: Supplier) => {
+    setEditing(supplier);
+    setModalOpen(true);
   };
 
-  const handleCreate = () => {
-    setEditingSupplier(null);
-    setShowModal(true);
+  const closeModal = () => {
+    setModalOpen(false);
+    setEditing(null);
   };
 
   return (
     <InventoryLayout>
-    <div className={styles.container}>
-      {/* Header */}
-      <div className={styles.pageHeader}>
-        <div>
-          <Link href="/inventory" className={styles.secondaryBtn} style={{ marginBottom: '0.5rem', display: 'inline-flex' }}>
-            <span className="material-symbols-outlined">arrow_back</span>
-            Back
-          </Link>
-          <h1 className={styles.pageTitle}>
-            <span className="material-symbols-outlined">local_shipping</span>
-            Suppliers
-          </h1>
-        </div>
-        <div className={styles.pageActions}>
-          <button className={styles.primaryBtn} onClick={handleCreate}>
-            <span className="material-symbols-outlined">add</span>
-            Add Supplier
+      <Head>
+        <title>Suppliers · NABCO Inventory</title>
+      </Head>
+      <Page
+        title="Suppliers"
+        description={
+          initialLoad
+            ? 'Loading suppliers'
+            : `${suppliers.length} ${suppliers.length === 1 ? 'supplier' : 'suppliers'}${searching ? ' match your search' : ''}`
+        }
+        actions={
+          <button type="button" className="ui-btn ui-btn-primary" onClick={openCreate}>
+            <span className="material-symbols-outlined" aria-hidden="true">add</span>
+            Add supplier
           </button>
+        }
+      >
+        <div className={styles.toolbar} role="search">
+          <div className={`ui-input-wrap ${styles.search}`}>
+            <span className="material-symbols-outlined" aria-hidden="true">search</span>
+            <input
+              type="search"
+              className="ui-input"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search by name or code"
+              aria-label="Search suppliers"
+            />
+          </div>
         </div>
-      </div>
 
-      {/* Messages */}
-      {success && (
-        <div className={styles.successMessage}>
-          <span className="material-symbols-outlined">check_circle</span>
-          {success}
-        </div>
-      )}
-      {error && (
-        <div className={styles.errorMessage}>
-          <span className="material-symbols-outlined">error</span>
-          {error}
-        </div>
-      )}
+        {loadError && (
+          <div className={`ui-alert ui-alert-danger ${styles.alertRow}`} role="alert">
+            <span className="material-symbols-outlined" aria-hidden="true">error</span>
+            <span>{loadError} Check your connection and try again.</span>
+            <button type="button" className="ui-btn ui-btn-sm" onClick={() => setReload((n) => n + 1)}>
+              Try again
+            </button>
+          </div>
+        )}
 
-      {/* Search */}
-      <div className={styles.filters}>
-        <div className={styles.filterGroup} style={{ flex: 1 }}>
-          <label className={styles.filterLabel}>Search Suppliers</label>
-          <input
-            type="text"
-            className={styles.filterInput}
-            style={{ width: '100%', maxWidth: '400px' }}
-            placeholder="Search by name or code..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
-      </div>
+        {initialLoad && (
+          <div className="ui-table-wrap" aria-busy="true">
+            <table className="ui-table">
+              <caption className="ui-sr-only">Loading suppliers</caption>
+              <tbody>
+                {Array.from({ length: 6 }).map((_, i) => (
+                  <tr key={i} className={styles.skelRow}>
+                    <td><span className={`ui-skeleton ${styles.skelCell}`} /></td>
+                    <td><span className={`ui-skeleton ${styles.skelCell} ${styles.skelCellWide}`} /></td>
+                    <td><span className={`ui-skeleton ${styles.skelCell}`} /></td>
+                    <td><span className={`ui-skeleton ${styles.skelCell} ${styles.skelCellWide}`} /></td>
+                    <td><span className={`ui-skeleton ${styles.skelCell}`} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
 
-      {/* Suppliers Table */}
-      {loading ? (
-        <div className={styles.loading}>
-          <span className="material-symbols-outlined">sync</span>
-          Loading suppliers...
-        </div>
-      ) : suppliers.length === 0 ? (
-        <div className={styles.emptyState} style={{ padding: '4rem', background: '#1e293b', borderRadius: '0.75rem' }}>
-          <span className="material-symbols-outlined">local_shipping</span>
-          <p>No suppliers found</p>
-          <button className={styles.primaryBtn} onClick={handleCreate}>
-            Add Supplier
-          </button>
-        </div>
-      ) : (
-        <table className={styles.dataTable}>
-          <thead>
-            <tr>
-              <th>Code</th>
-              <th>Name</th>
-              <th>Contact Person</th>
-              <th>Email</th>
-              <th>Phone</th>
-              <th>Location</th>
-              <th>Lead Time</th>
-              <th>Status</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {suppliers.map(supplier => (
-              <tr key={supplier.id}>
-                <td>
-                  <span style={{ fontFamily: 'monospace', fontSize: '0.85rem', color: '#94a3b8' }}>
-                    {supplier.code}
-                  </span>
-                </td>
-                <td>
-                  <span className={styles.productName}>{supplier.name}</span>
-                </td>
-                <td>{supplier.contact_person || '-'}</td>
-                <td>
-                  {supplier.email ? (
-                    <a href={`mailto:${supplier.email}`} style={{ color: '#3b82f6' }}>
-                      {supplier.email}
-                    </a>
-                  ) : '-'}
-                </td>
-                <td>{supplier.phone || '-'}</td>
-                <td>
-                  {supplier.city || supplier.country ? (
-                    <span style={{ color: '#94a3b8' }}>
-                      {[supplier.city, supplier.country].filter(Boolean).join(', ')}
-                    </span>
-                  ) : '-'}
-                </td>
-                <td>{supplier.lead_time_days} days</td>
-                <td>
-                  <span className={`${styles.statusBadge} ${supplier.is_active ? styles.statusSuccess : styles.statusDanger}`}>
-                    {supplier.is_active ? 'Active' : 'Inactive'}
-                  </span>
-                </td>
-                <td>
-                  <div className={styles.tableActions}>
-                    <button
-                      className={`${styles.iconBtn} ${styles.edit}`}
-                      onClick={() => handleEdit(supplier)}
-                      title="Edit"
-                    >
-                      <span className="material-symbols-outlined">edit</span>
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+        {!initialLoad && !loadError && suppliers.length === 0 && (
+          <div className={styles.emptyBox}>
+            <div className={`ui-empty ${styles.emptyInner}`}>
+              <span className="material-symbols-outlined ui-empty-icon" aria-hidden="true">
+                {searching ? 'search_off' : 'local_shipping'}
+              </span>
+              <h2>{searching ? 'No suppliers match that search' : 'No suppliers yet'}</h2>
+              <p>
+                {searching
+                  ? 'Try a different name or code.'
+                  : 'Add the companies you buy stock from so you can raise purchase orders.'}
+              </p>
+              {searching ? (
+                <button type="button" className="ui-btn" onClick={() => setSearch('')}>
+                  Clear search
+                </button>
+              ) : (
+                <button type="button" className="ui-btn ui-btn-primary" onClick={openCreate}>
+                  <span className="material-symbols-outlined" aria-hidden="true">add</span>
+                  Add supplier
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
-      {/* Modal */}
-      {showModal && (
+        {!initialLoad && suppliers.length > 0 && (
+          <div className="ui-table-wrap" aria-busy={refreshing} style={refreshing ? { opacity: 0.6 } : undefined}>
+            <table className="ui-table">
+              <thead>
+                <tr>
+                  <th scope="col">Supplier</th>
+                  <th scope="col">Contact</th>
+                  <th scope="col">Location</th>
+                  <th scope="col" className="ui-num">Lead time</th>
+                  <th scope="col">Status</th>
+                  <th scope="col" className={styles.actionsCol}>
+                    <span className="ui-sr-only">Actions</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {suppliers.map((supplier) => (
+                  <tr key={supplier.id}>
+                    <td>
+                      <div className={styles.cellStack}>
+                        <span className={styles.cellTitle}>{supplier.name}</span>
+                        <span className={`ui-mono ${styles.cellSub}`}>{supplier.code}</span>
+                      </div>
+                    </td>
+                    <td>
+                      <div className={styles.cellStack}>
+                        <span>{supplier.contact_person || '—'}</span>
+                        {supplier.email && (
+                          <a href={`mailto:${supplier.email}`} className={`${styles.cellSub} ${styles.tableLink}`}>
+                            {supplier.email}
+                          </a>
+                        )}
+                        {supplier.phone && <span className={styles.cellSub}>{supplier.phone}</span>}
+                      </div>
+                    </td>
+                    <td className={styles.muted}>
+                      {[supplier.city, supplier.country].filter(Boolean).join(', ') || '—'}
+                    </td>
+                    <td className="ui-num">
+                      {supplier.lead_time_days} {supplier.lead_time_days === 1 ? 'day' : 'days'}
+                    </td>
+                    <td>
+                      <span className={`ui-badge ${supplier.is_active ? 'ui-badge-success' : ''}`}>
+                        {supplier.is_active ? 'Active' : 'Inactive'}
+                      </span>
+                    </td>
+                    <td>
+                      <div className={styles.rowActions}>
+                        <button
+                          type="button"
+                          className="ui-btn ui-btn-ghost ui-btn-icon ui-btn-sm"
+                          aria-label={`Edit ${supplier.name}`}
+                          title="Edit"
+                          onClick={() => openEdit(supplier)}
+                        >
+                          <span className="material-symbols-outlined" aria-hidden="true">edit</span>
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Page>
+
+      {modalOpen && (
         <SupplierModal
-          supplier={editingSupplier}
-          onClose={() => { setShowModal(false); setEditingSupplier(null); }}
-          onSuccess={(msg) => {
-            setSuccess(msg);
-            setShowModal(false);
-            setEditingSupplier(null);
-            loadSuppliers();
-            setTimeout(() => setSuccess(''), 3000);
+          supplier={editing}
+          onClose={closeModal}
+          onSaved={(message) => {
+            closeModal();
+            showToast(message);
+            setReload((n) => n + 1);
           }}
-          onError={(msg) => setError(msg)}
         />
       )}
-    </div>
+
+      <div className={styles.toastRegion} role="status" aria-live="polite">
+        {toast && (
+          <div className={styles.toast}>
+            <span className="material-symbols-outlined" aria-hidden="true">check_circle</span>
+            {toast}
+          </div>
+        )}
+      </div>
     </InventoryLayout>
   );
 }
@@ -200,14 +269,13 @@ export default function SuppliersPage() {
 function SupplierModal({
   supplier,
   onClose,
-  onSuccess,
-  onError
+  onSaved
 }: {
   supplier: Supplier | null;
   onClose: () => void;
-  onSuccess: (msg: string) => void;
-  onError: (msg: string) => void;
+  onSaved: (message: string) => void;
 }) {
+  const formId = useId();
   const [formData, setFormData] = useState({
     code: supplier?.code || '',
     name: supplier?.name || '',
@@ -223,173 +291,190 @@ function SupplierModal({
     is_active: supplier?.is_active ?? true
   });
   const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  const set = <K extends keyof typeof formData>(field: K, value: (typeof formData)[K]) =>
+    setFormData((current) => ({ ...current, [field]: value }));
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.code || !formData.name) {
-      onError('Code and Name are required');
+    if (!formData.code.trim() || !formData.name.trim()) {
+      setError('Enter a code and a name.');
       return;
     }
 
+    setError('');
+    setSubmitting(true);
     try {
-      setSubmitting(true);
       if (supplier) {
         await updateSupplier(supplier.id, formData);
-        onSuccess('Supplier updated successfully');
+        onSaved(`${formData.name} updated`);
       } else {
         await createSupplier(formData);
-        onSuccess('Supplier created successfully');
+        onSaved(`${formData.name} added`);
       }
     } catch (err) {
-      onError(err instanceof Error ? err.message : 'Operation failed');
-    } finally {
+      setError(err instanceof Error && err.message ? err.message : 'The supplier was not saved. Try again.');
       setSubmitting(false);
     }
   };
 
   return (
-    <div className={styles.modal} onClick={onClose}>
-      <div className={styles.modalContent} onClick={e => e.stopPropagation()}>
-        <div className={styles.modalHeader}>
-          <h2 className={styles.modalTitle}>
-            <span className="material-symbols-outlined">local_shipping</span>
-            {supplier ? 'Edit Supplier' : 'Add Supplier'}
-          </h2>
-          <button className={styles.modalClose} onClick={onClose}>
-            <span className="material-symbols-outlined">close</span>
+    <Modal
+      open
+      busy={submitting}
+      title={supplier ? 'Edit supplier' : 'Add supplier'}
+      description={supplier ? supplier.name : 'Contact and delivery details for a company you buy from.'}
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="ui-btn" onClick={onClose} disabled={submitting}>
+            Cancel
           </button>
+          <button type="submit" form={formId} className="ui-btn ui-btn-primary" disabled={submitting}>
+            {submitting ? 'Saving' : supplier ? 'Save changes' : 'Add supplier'}
+          </button>
+        </>
+      }
+    >
+      <form id={formId} onSubmit={handleSubmit} noValidate>
+        {error && (
+          <div className={`ui-alert ui-alert-danger ${styles.formAlert}`} role="alert">
+            <span className="material-symbols-outlined" aria-hidden="true">error</span>
+            <span>{error}</span>
+          </div>
+        )}
+        <div className={styles.formGrid}>
+          <div className="ui-field">
+            <label className="ui-label" htmlFor={`${formId}-code`}>Code</label>
+            <input
+              id={`${formId}-code`}
+              type="text"
+              className="ui-input"
+              value={formData.code}
+              onChange={(e) => set('code', e.target.value)}
+              placeholder="SUP001"
+              required
+              disabled={!!supplier}
+              data-autofocus=""
+            />
+          </div>
+          <div className="ui-field">
+            <label className="ui-label" htmlFor={`${formId}-name`}>Name</label>
+            <input
+              id={`${formId}-name`}
+              type="text"
+              className="ui-input"
+              value={formData.name}
+              onChange={(e) => set('name', e.target.value)}
+              required
+            />
+          </div>
+          <div className="ui-field">
+            <label className="ui-label" htmlFor={`${formId}-contact`}>Contact person</label>
+            <input
+              id={`${formId}-contact`}
+              type="text"
+              className="ui-input"
+              value={formData.contact_person}
+              onChange={(e) => set('contact_person', e.target.value)}
+            />
+          </div>
+          <div className="ui-field">
+            <label className="ui-label" htmlFor={`${formId}-email`}>Email</label>
+            <input
+              id={`${formId}-email`}
+              type="email"
+              className="ui-input"
+              value={formData.email}
+              onChange={(e) => set('email', e.target.value)}
+            />
+          </div>
+          <div className="ui-field">
+            <label className="ui-label" htmlFor={`${formId}-phone`}>Phone</label>
+            <input
+              id={`${formId}-phone`}
+              type="text"
+              className="ui-input"
+              value={formData.phone}
+              onChange={(e) => set('phone', e.target.value)}
+            />
+          </div>
+          <div className="ui-field">
+            <label className="ui-label" htmlFor={`${formId}-lead`}>Lead time (days)</label>
+            <input
+              id={`${formId}-lead`}
+              type="number"
+              className="ui-input"
+              value={formData.lead_time_days}
+              onChange={(e) => set('lead_time_days', Number(e.target.value))}
+              min="1"
+            />
+          </div>
+          <div className={`ui-field ${styles.full}`}>
+            <label className="ui-label" htmlFor={`${formId}-address`}>Address</label>
+            <input
+              id={`${formId}-address`}
+              type="text"
+              className="ui-input"
+              value={formData.address}
+              onChange={(e) => set('address', e.target.value)}
+            />
+          </div>
+          <div className="ui-field">
+            <label className="ui-label" htmlFor={`${formId}-city`}>City</label>
+            <input
+              id={`${formId}-city`}
+              type="text"
+              className="ui-input"
+              value={formData.city}
+              onChange={(e) => set('city', e.target.value)}
+            />
+          </div>
+          <div className="ui-field">
+            <label className="ui-label" htmlFor={`${formId}-country`}>Country</label>
+            <input
+              id={`${formId}-country`}
+              type="text"
+              className="ui-input"
+              value={formData.country}
+              onChange={(e) => set('country', e.target.value)}
+            />
+          </div>
+          <div className={`ui-field ${styles.full}`}>
+            <label className="ui-label" htmlFor={`${formId}-terms`}>Payment terms</label>
+            <input
+              id={`${formId}-terms`}
+              type="text"
+              className="ui-input"
+              value={formData.payment_terms}
+              onChange={(e) => set('payment_terms', e.target.value)}
+              placeholder="Net 30"
+            />
+          </div>
+          <div className={`ui-field ${styles.full}`}>
+            <label className="ui-label" htmlFor={`${formId}-notes`}>Notes</label>
+            <textarea
+              id={`${formId}-notes`}
+              className="ui-textarea"
+              value={formData.notes}
+              onChange={(e) => set('notes', e.target.value)}
+              rows={3}
+            />
+          </div>
+          {supplier && (
+            <label className={`${styles.checkRow} ${styles.full}`}>
+              <input
+                type="checkbox"
+                className="ui-check"
+                checked={formData.is_active}
+                onChange={(e) => set('is_active', e.target.checked)}
+              />
+              Active supplier
+            </label>
+          )}
         </div>
-        <form onSubmit={handleSubmit}>
-          <div className={styles.modalBody}>
-            <div className={styles.formGrid}>
-              <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Code *</label>
-                <input
-                  type="text"
-                  className={styles.formInput}
-                  value={formData.code}
-                  onChange={(e) => setFormData({...formData, code: e.target.value})}
-                  placeholder="e.g., SUP001"
-                  required
-                  disabled={!!supplier}
-                />
-              </div>
-              <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Name *</label>
-                <input
-                  type="text"
-                  className={styles.formInput}
-                  value={formData.name}
-                  onChange={(e) => setFormData({...formData, name: e.target.value})}
-                  required
-                />
-              </div>
-              <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Contact Person</label>
-                <input
-                  type="text"
-                  className={styles.formInput}
-                  value={formData.contact_person}
-                  onChange={(e) => setFormData({...formData, contact_person: e.target.value})}
-                />
-              </div>
-              <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Email</label>
-                <input
-                  type="email"
-                  className={styles.formInput}
-                  value={formData.email}
-                  onChange={(e) => setFormData({...formData, email: e.target.value})}
-                />
-              </div>
-              <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Phone</label>
-                <input
-                  type="text"
-                  className={styles.formInput}
-                  value={formData.phone}
-                  onChange={(e) => setFormData({...formData, phone: e.target.value})}
-                />
-              </div>
-              <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Lead Time (days)</label>
-                <input
-                  type="number"
-                  className={styles.formInput}
-                  value={formData.lead_time_days}
-                  onChange={(e) => setFormData({...formData, lead_time_days: Number(e.target.value)})}
-                  min="1"
-                />
-              </div>
-              <div className={`${styles.formGroup} ${styles.formGroupFull}`}>
-                <label className={styles.formLabel}>Address</label>
-                <input
-                  type="text"
-                  className={styles.formInput}
-                  value={formData.address}
-                  onChange={(e) => setFormData({...formData, address: e.target.value})}
-                />
-              </div>
-              <div className={styles.formGroup}>
-                <label className={styles.formLabel}>City</label>
-                <input
-                  type="text"
-                  className={styles.formInput}
-                  value={formData.city}
-                  onChange={(e) => setFormData({...formData, city: e.target.value})}
-                />
-              </div>
-              <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Country</label>
-                <input
-                  type="text"
-                  className={styles.formInput}
-                  value={formData.country}
-                  onChange={(e) => setFormData({...formData, country: e.target.value})}
-                />
-              </div>
-              <div className={`${styles.formGroup} ${styles.formGroupFull}`}>
-                <label className={styles.formLabel}>Payment Terms</label>
-                <input
-                  type="text"
-                  className={styles.formInput}
-                  value={formData.payment_terms}
-                  onChange={(e) => setFormData({...formData, payment_terms: e.target.value})}
-                  placeholder="e.g., Net 30"
-                />
-              </div>
-              <div className={`${styles.formGroup} ${styles.formGroupFull}`}>
-                <label className={styles.formLabel}>Notes</label>
-                <textarea
-                  className={styles.formTextarea}
-                  value={formData.notes}
-                  onChange={(e) => setFormData({...formData, notes: e.target.value})}
-                  rows={3}
-                />
-              </div>
-              {supplier && (
-                <div className={styles.filterCheckbox}>
-                  <input
-                    type="checkbox"
-                    id="isActive"
-                    checked={formData.is_active}
-                    onChange={(e) => setFormData({...formData, is_active: e.target.checked})}
-                  />
-                  <label htmlFor="isActive">Active</label>
-                </div>
-              )}
-            </div>
-          </div>
-          <div className={styles.modalFooter}>
-            <button type="button" className={styles.secondaryBtn} onClick={onClose}>
-              Cancel
-            </button>
-            <button type="submit" className={styles.primaryBtn} disabled={submitting}>
-              {submitting ? 'Saving...' : (supplier ? 'Update' : 'Create')}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+      </form>
+    </Modal>
   );
 }

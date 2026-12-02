@@ -1,73 +1,73 @@
 'use client';
 
-import { useState } from 'react';
+import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import styles from '../styles/InventoryLayout.module.css';
 
 interface InventoryLayoutProps {
-  children: React.ReactNode;
+  children: ReactNode;
+  /** Optional page title. When set, a standard header is rendered under the section tabs. */
+  title?: string;
+  description?: ReactNode;
+  /** Buttons or links shown on the right of the header. */
+  actions?: ReactNode;
 }
 
 const navItems = [
-  { href: '/inventory', icon: 'dashboard', label: 'Dashboard' },
-  { href: '/inventory/stock', icon: 'inventory_2', label: 'View Stock' },
-  { href: '/inventory/movements', icon: 'swap_horiz', label: 'Stock Movements' },
-  { href: '/inventory/purchase-orders', icon: 'shopping_cart', label: 'Purchase Orders' },
+  { href: '/inventory', icon: 'dashboard', label: 'Overview' },
+  { href: '/inventory/stock', icon: 'inventory_2', label: 'Stock' },
+  { href: '/inventory/movements', icon: 'swap_horiz', label: 'Movements' },
+  { href: '/inventory/purchase-orders', icon: 'shopping_cart', label: 'Purchase orders' },
   { href: '/inventory/suppliers', icon: 'local_shipping', label: 'Suppliers' },
   { href: '/inventory/warehouses', icon: 'warehouse', label: 'Warehouses' },
   { href: '/inventory/alerts', icon: 'notifications', label: 'Alerts' },
   { href: '/inventory/reports', icon: 'assessment', label: 'Reports' },
 ];
 
-export default function InventoryLayout({ children }: InventoryLayoutProps) {
+/**
+ * Section frame for every /inventory/* page: page width and padding, the
+ * inventory sub-navigation, and an optional title row.
+ */
+export default function InventoryLayout({ children, title, description, actions }: InventoryLayoutProps) {
   const router = useRouter();
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   return (
-    <div className={styles.pageWrapper}>
-      {/* Sidebar */}
-      <aside className={`${styles.sidebar} ${sidebarCollapsed ? styles.collapsed : ''}`}>
-        <div className={styles.sidebarHeader}>
-          <div className={styles.logo}>
-            <span className="material-symbols-outlined">inventory</span>
-            {!sidebarCollapsed && <span>Inventory</span>}
+    <div className="ui-page">
+      <div className="ui-container">
+        <nav className={styles.subnav} aria-label="Inventory sections">
+          <div className={`ui-tabs ${styles.tabs}`}>
+            {navItems.map((item) => {
+              const current = router.pathname === item.href;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className="ui-tab"
+                  aria-current={current ? 'page' : undefined}
+                >
+                  <span className="material-symbols-outlined" aria-hidden="true">
+                    {item.icon}
+                  </span>
+                  {item.label}
+                </Link>
+              );
+            })}
           </div>
-          <button 
-            className={styles.collapseBtn}
-            onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-          >
-            <span className="material-symbols-outlined">
-              {sidebarCollapsed ? 'chevron_right' : 'chevron_left'}
-            </span>
-          </button>
-        </div>
-        
-        <nav className={styles.sidebarNav}>
-          {navItems.map((item) => (
-            <Link 
-              key={item.href}
-              href={item.href}
-              className={`${styles.sidebarItem} ${router.pathname === item.href ? styles.active : ''}`}
-            >
-              <span className="material-symbols-outlined">{item.icon}</span>
-              {!sidebarCollapsed && <span>{item.label}</span>}
-            </Link>
-          ))}
         </nav>
 
-        <div className={styles.sidebarFooter}>
-          <Link href="/" className={styles.sidebarItem}>
-            <span className="material-symbols-outlined">arrow_back</span>
-            {!sidebarCollapsed && <span>Back to Home</span>}
-          </Link>
-        </div>
-      </aside>
+        {title && (
+          <header className="ui-page-header">
+            <div>
+              <h1 className="ui-title">{title}</h1>
+              {description && <p className="ui-subtitle">{description}</p>}
+            </div>
+            {actions && <div className="ui-actions">{actions}</div>}
+          </header>
+        )}
 
-      {/* Main Content */}
-      <main className={`${styles.mainContent} ${sidebarCollapsed ? styles.expanded : ''}`}>
-        {children}
-      </main>
+        <main className={styles.content}>{children}</main>
+      </div>
     </div>
   );
 }

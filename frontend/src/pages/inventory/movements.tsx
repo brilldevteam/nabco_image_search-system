@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
+import Head from 'next/head';
 import Link from 'next/link';
 import {
   listMovements,
@@ -10,6 +11,44 @@ import {
 } from '@/lib/inventoryApi';
 import styles from '@/styles/Inventory.module.css';
 import InventoryLayout from '@/components/InventoryLayout';
+
+type BadgeTone = 'success' | 'danger' | 'warning' | 'info' | 'brand' | '';
+
+const MOVEMENT_TYPES: Array<{ value: string; label: string; tone: BadgeTone }> = [
+  { value: 'stock_in', label: 'Stock in', tone: 'success' },
+  { value: 'stock_out', label: 'Stock out', tone: 'danger' },
+  { value: 'adjustment', label: 'Adjustment', tone: 'brand' },
+  { value: 'transfer', label: 'Transfer', tone: 'info' },
+  { value: 'return_in', label: 'Return in', tone: 'success' },
+  { value: 'return_out', label: 'Return out', tone: 'warning' },
+  { value: 'damage', label: 'Damage', tone: 'danger' },
+  { value: 'loss', label: 'Loss', tone: 'danger' }
+];
+
+const LIMIT = 25;
+
+function getTypeInfo(type: string) {
+  return MOVEMENT_TYPES.find(t => t.value === type) || { value: type, label: type.replace(/_/g, ' '), tone: '' as BadgeTone };
+}
+
+function formatDate(dateStr: string) {
+  return new Date(dateStr).toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit'
+  });
+}
+
+function formatCurrency(value: number | null | undefined) {
+  if (value == null) return '-';
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'QAR',
+    minimumFractionDigits: 2
+  }).format(value);
+}
 
 export default function MovementsPage() {
   const [movements, setMovements] = useState<StockMovement[]>([]);
@@ -26,46 +65,30 @@ export default function MovementsPage() {
   // Pagination
   const [page, setPage] = useState(0);
   const [totalCount, setTotalCount] = useState(0);
-  const limit = 25;
-
-  const movementTypes = [
-    { value: 'stock_in', label: 'Stock In', color: '#10b981' },
-    { value: 'stock_out', label: 'Stock Out', color: '#ef4444' },
-    { value: 'adjustment', label: 'Adjustment', color: '#8b5cf6' },
-    { value: 'transfer', label: 'Transfer', color: '#3b82f6' },
-    { value: 'return_in', label: 'Return In', color: '#10b981' },
-    { value: 'return_out', label: 'Return Out', color: '#f59e0b' },
-    { value: 'damage', label: 'Damage', color: '#ef4444' },
-    { value: 'loss', label: 'Loss', color: '#ef4444' }
-  ];
 
   useEffect(() => {
+    const loadWarehouses = async () => {
+      try {
+        const data = await listWarehouses(true);
+        setWarehouses(data.warehouses || []);
+      } catch (err) {
+        console.error('Failed to load warehouses:', err);
+      }
+    };
     loadWarehouses();
   }, []);
 
-  useEffect(() => {
-    loadMovements();
-  }, [selectedWarehouse, selectedType, dateFrom, dateTo, page]);
-
-  const loadWarehouses = async () => {
-    try {
-      const data = await listWarehouses(true);
-      setWarehouses(data.warehouses || []);
-    } catch (err) {
-      console.error('Failed to load warehouses:', err);
-    }
-  };
-
-  const loadMovements = async () => {
+  const loadMovements = useCallback(async () => {
     try {
       setLoading(true);
+      setError('');
       const data = await listMovements({
         warehouse_id: selectedWarehouse,
         movement_type: selectedType || undefined,
         date_from: dateFrom || undefined,
         date_to: dateTo || undefined,
-        skip: page * limit,
-        limit
+        skip: page * LIMIT,
+        limit: LIMIT
       });
       setMovements(data.movements || []);
       setTotalCount(data.count || 0);
@@ -74,221 +97,210 @@ export default function MovementsPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [selectedWarehouse, selectedType, dateFrom, dateTo, page]);
 
-  const getMovementTypeInfo = (type: string) => {
-    return movementTypes.find(t => t.value === type) || { label: type, color: '#64748b' };
-  };
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    loadMovements();
+  }, [loadMovements]);
 
-  const formatDate = (dateStr: string) => {
-    return new Date(dateStr).toLocaleString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
-    });
-  };
+  const hasFilters = Boolean(selectedWarehouse || selectedType || dateFrom || dateTo);
 
-  const formatCurrency = (value: number | null | undefined) => {
-    if (value == null) return '-';
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: 'QAR',
-      minimumFractionDigits: 2
-    }).format(value);
-  };
-
-  const getQuantityDisplay = (movement: StockMovement) => {
-    const isPositive = ['stock_in', 'return_in'].includes(movement.movement_type);
-    const color = isPositive ? '#10b981' : '#ef4444';
-    const prefix = isPositive ? '+' : '';
-    return (
-      <span style={{ color, fontWeight: 600 }}>
-        {prefix}{movement.quantity}
-      </span>
-    );
+  const clearFilters = () => {
+    setSelectedWarehouse(undefined);
+    setSelectedType('');
+    setDateFrom('');
+    setDateTo('');
+    setPage(0);
   };
 
   return (
-    <InventoryLayout>
-      <div className={styles.container}>
-      {/* Header */}
-      <div className={styles.pageHeader}>
-        <div>
-          <Link href="/inventory" className={styles.secondaryBtn} style={{ marginBottom: '0.5rem', display: 'inline-flex' }}>
-            <span className="material-symbols-outlined">arrow_back</span>
-            Back
-          </Link>
-          <h1 className={styles.pageTitle}>
-            <span className="material-symbols-outlined">swap_horiz</span>
-            Stock Movements
-          </h1>
-        </div>
-        <div className={styles.pageActions}>
-          <Link href="/inventory/stock" className={styles.primaryBtn}>
-            <span className="material-symbols-outlined">add</span>
-            New Movement
-          </Link>
-        </div>
-      </div>
+    <InventoryLayout
+      title="Stock movements"
+      description="Every receipt, issue, transfer and adjustment, with the quantity before and after."
+      actions={
+        <Link href="/inventory/stock" className="ui-btn ui-btn-primary">
+          <span className="material-symbols-outlined" aria-hidden="true">add</span>
+          New movement
+        </Link>
+      }
+    >
+      <Head>
+        <title>Stock movements | Inventory</title>
+      </Head>
 
-      {error && (
-        <div className={styles.errorMessage}>
-          <span className="material-symbols-outlined">error</span>
-          {error}
-        </div>
-      )}
-
-      {/* Filters */}
-      <div className={styles.filters}>
-        <div className={styles.filterGroup}>
-          <label className={styles.filterLabel}>Warehouse</label>
-          <select
-            className={styles.filterSelect}
-            value={selectedWarehouse || ''}
-            onChange={(e) => { setSelectedWarehouse(e.target.value ? Number(e.target.value) : undefined); setPage(0); }}
-          >
-            <option value="">All Warehouses</option>
-            {warehouses.map(w => (
-              <option key={w.id} value={w.id}>{w.name}</option>
-            ))}
-          </select>
-        </div>
-        <div className={styles.filterGroup}>
-          <label className={styles.filterLabel}>Movement Type</label>
-          <select
-            className={styles.filterSelect}
-            value={selectedType}
-            onChange={(e) => { setSelectedType(e.target.value); setPage(0); }}
-          >
-            <option value="">All Types</option>
-            {movementTypes.map(t => (
-              <option key={t.value} value={t.value}>{t.label}</option>
-            ))}
-          </select>
-        </div>
-        <div className={styles.filterGroup}>
-          <label className={styles.filterLabel}>From Date</label>
-          <input
-            type="date"
-            className={styles.filterInput}
-            value={dateFrom}
-            onChange={(e) => { setDateFrom(e.target.value); setPage(0); }}
-          />
-        </div>
-        <div className={styles.filterGroup}>
-          <label className={styles.filterLabel}>To Date</label>
-          <input
-            type="date"
-            className={styles.filterInput}
-            value={dateTo}
-            onChange={(e) => { setDateTo(e.target.value); setPage(0); }}
-          />
-        </div>
-      </div>
-
-      {/* Movements Table */}
-      {loading ? (
-        <div className={styles.loading}>
-          <span className="material-symbols-outlined">sync</span>
-          Loading movements...
-        </div>
-      ) : movements.length === 0 ? (
-        <div className={styles.emptyState} style={{ padding: '4rem', background: '#1e293b', borderRadius: '0.75rem' }}>
-          <span className="material-symbols-outlined">swap_horiz</span>
-          <p>No stock movements found</p>
-        </div>
-      ) : (
-        <>
-          <table className={styles.dataTable}>
-            <thead>
-              <tr>
-                <th>Reference</th>
-                <th>Date</th>
-                <th>Type</th>
-                <th>Product</th>
-                <th>Warehouse</th>
-                <th>Qty Change</th>
-                <th>Before → After</th>
-                <th>Cost</th>
-                <th>By</th>
-              </tr>
-            </thead>
-            <tbody>
-              {movements.map(movement => {
-                const typeInfo = getMovementTypeInfo(movement.movement_type);
-                return (
-                  <tr key={movement.id}>
-                    <td>
-                      <span style={{ fontFamily: 'monospace', fontSize: '0.8rem', color: '#94a3b8' }}>
-                        {movement.reference_number}
-                      </span>
-                    </td>
-                    <td style={{ fontSize: '0.85rem', color: '#94a3b8' }}>
-                      {formatDate(movement.movement_date)}
-                    </td>
-                    <td>
-                      <span
-                        className={styles.statusBadge}
-                        style={{ 
-                          background: `${typeInfo.color}20`, 
-                          color: typeInfo.color,
-                          textTransform: 'capitalize'
-                        }}
-                      >
-                        {typeInfo.label}
-                      </span>
-                    </td>
-                    <td>
-                      <div className={styles.productName}>
-                        {movement.product?.product_name || movement.product?.filename || 'N/A'}
-                      </div>
-                      <span className={styles.quantitySub}>{movement.product?.sku || ''}</span>
-                    </td>
-                    <td>{movement.warehouse?.name || 'N/A'}</td>
-                    <td>{getQuantityDisplay(movement)}</td>
-                    <td>
-                      <span style={{ color: '#64748b' }}>
-                        {movement.quantity_before} → {movement.quantity_after}
-                      </span>
-                    </td>
-                    <td>{formatCurrency(movement.total_cost)}</td>
-                    <td style={{ fontSize: '0.85rem', color: '#94a3b8' }}>
-                      {movement.performed_by || '-'}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-
-          {/* Pagination */}
-          <div className={styles.pagination}>
-            <span className={styles.paginationInfo}>
-              Showing {page * limit + 1} to {Math.min((page + 1) * limit, totalCount)} of {totalCount} records
-            </span>
-            <div className={styles.paginationButtons}>
-              <button
-                className={styles.paginationBtn}
-                onClick={() => setPage(p => p - 1)}
-                disabled={page === 0}
-              >
-                <span className="material-symbols-outlined">chevron_left</span>
-                Previous
-              </button>
-              <button
-                className={styles.paginationBtn}
-                onClick={() => setPage(p => p + 1)}
-                disabled={(page + 1) * limit >= totalCount}
-              >
-                Next
-                <span className="material-symbols-outlined">chevron_right</span>
-              </button>
-            </div>
+      <div className={styles.stack}>
+        <div className={`ui-card ${styles.filters}`}>
+          <div className={`ui-field ${styles.filterField}`}>
+            <label className="ui-label" htmlFor="mv-warehouse">Warehouse</label>
+            <select
+              id="mv-warehouse"
+              className="ui-select"
+              value={selectedWarehouse || ''}
+              onChange={(e) => { setSelectedWarehouse(e.target.value ? Number(e.target.value) : undefined); setPage(0); }}
+            >
+              <option value="">All warehouses</option>
+              {warehouses.map(w => (
+                <option key={w.id} value={w.id}>{w.name}</option>
+              ))}
+            </select>
           </div>
-        </>
-      )}
+          <div className={`ui-field ${styles.filterField}`}>
+            <label className="ui-label" htmlFor="mv-type">Movement type</label>
+            <select
+              id="mv-type"
+              className="ui-select"
+              value={selectedType}
+              onChange={(e) => { setSelectedType(e.target.value); setPage(0); }}
+            >
+              <option value="">All types</option>
+              {MOVEMENT_TYPES.map(t => (
+                <option key={t.value} value={t.value}>{t.label}</option>
+              ))}
+            </select>
+          </div>
+          <div className={`ui-field ${styles.filterField}`}>
+            <label className="ui-label" htmlFor="mv-from">From date</label>
+            <input
+              id="mv-from"
+              type="date"
+              className="ui-input"
+              value={dateFrom}
+              onChange={(e) => { setDateFrom(e.target.value); setPage(0); }}
+            />
+          </div>
+          <div className={`ui-field ${styles.filterField}`}>
+            <label className="ui-label" htmlFor="mv-to">To date</label>
+            <input
+              id="mv-to"
+              type="date"
+              className="ui-input"
+              value={dateTo}
+              onChange={(e) => { setDateTo(e.target.value); setPage(0); }}
+            />
+          </div>
+          {hasFilters && (
+            <button type="button" className="ui-btn ui-btn-ghost" onClick={clearFilters}>
+              Clear filters
+            </button>
+          )}
+        </div>
+
+        {error && (
+          <div className="ui-alert ui-alert-danger" role="alert">
+            <span className="material-symbols-outlined" aria-hidden="true">error</span>
+            <span style={{ flex: 1 }}>{error}</span>
+            <button type="button" className="ui-btn ui-btn-sm" onClick={loadMovements}>
+              Try again
+            </button>
+          </div>
+        )}
+
+        {loading ? (
+          <div className={styles.stateBlock} aria-busy="true" aria-label="Loading movements">
+            {[0, 1, 2, 3, 4, 5].map(i => (
+              <div key={i} className={`ui-skeleton ${styles.skelRow}`} />
+            ))}
+          </div>
+        ) : movements.length === 0 ? (
+          !error && (
+            <div className="ui-empty">
+              <span className="material-symbols-outlined ui-empty-icon" aria-hidden="true">swap_horiz</span>
+              <h2>No stock movements found</h2>
+              <p>{hasFilters ? 'No movements match these filters.' : 'Movements appear here once stock is received or issued.'}</p>
+              {hasFilters && (
+                <button type="button" className="ui-btn" onClick={clearFilters}>
+                  Clear filters
+                </button>
+              )}
+            </div>
+          )
+        ) : (
+          <>
+            <div className="ui-table-wrap">
+              <table className="ui-table">
+                <caption className="ui-sr-only">Stock movements</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Reference</th>
+                    <th scope="col">Date</th>
+                    <th scope="col">Type</th>
+                    <th scope="col">Product</th>
+                    <th scope="col">Warehouse</th>
+                    <th scope="col" className="ui-num">Qty change</th>
+                    <th scope="col" className="ui-num">Before to after</th>
+                    <th scope="col" className="ui-num">Cost</th>
+                    <th scope="col">By</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {movements.map(movement => {
+                    const typeInfo = getTypeInfo(movement.movement_type);
+                    const isPositive = ['stock_in', 'return_in'].includes(movement.movement_type);
+                    return (
+                      <tr key={movement.id}>
+                        <td className={`ui-mono ${styles.muted}`}>{movement.reference_number}</td>
+                        <td className={styles.muted} style={{ whiteSpace: 'nowrap' }}>
+                          {formatDate(movement.movement_date)}
+                        </td>
+                        <td>
+                          <span className={`ui-badge ${typeInfo.tone ? `ui-badge-${typeInfo.tone}` : ''}`}>
+                            {typeInfo.label}
+                          </span>
+                        </td>
+                        <td>
+                          <span className={styles.productName}>
+                            {movement.product?.product_name || movement.product?.filename || 'N/A'}
+                          </span>
+                          {movement.product?.sku && (
+                            <span className={`${styles.subText} ui-mono`}>{movement.product.sku}</span>
+                          )}
+                        </td>
+                        <td>{movement.warehouse?.name || 'N/A'}</td>
+                        <td className="ui-num">
+                          <span className={isPositive ? styles.qtyPositive : styles.qtyNegative}>
+                            {isPositive ? '+' : ''}{movement.quantity}
+                          </span>
+                        </td>
+                        <td className={`ui-num ${styles.muted}`}>
+                          {movement.quantity_before} → {movement.quantity_after}
+                        </td>
+                        <td className="ui-num">{formatCurrency(movement.total_cost)}</td>
+                        <td className={styles.muted}>{movement.performed_by || '-'}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <nav className={styles.pagination} aria-label="Pagination">
+              <span>
+                Showing {page * LIMIT + 1} to {Math.min((page + 1) * LIMIT, totalCount)} of {totalCount} records
+              </span>
+              <div className={styles.paginationButtons}>
+                <button
+                  type="button"
+                  className="ui-btn ui-btn-sm"
+                  onClick={() => setPage(p => p - 1)}
+                  disabled={page === 0}
+                >
+                  <span className="material-symbols-outlined" aria-hidden="true">chevron_left</span>
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  className="ui-btn ui-btn-sm"
+                  onClick={() => setPage(p => p + 1)}
+                  disabled={(page + 1) * LIMIT >= totalCount}
+                >
+                  Next
+                  <span className="material-symbols-outlined" aria-hidden="true">chevron_right</span>
+                </button>
+              </div>
+            </nav>
+          </>
+        )}
       </div>
     </InventoryLayout>
   );

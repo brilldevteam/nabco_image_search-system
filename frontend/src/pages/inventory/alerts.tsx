@@ -1,7 +1,7 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import Link from 'next/link';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import Head from 'next/head';
 import {
   listAlerts,
   acknowledgeAlert,
@@ -10,6 +10,57 @@ import {
 } from '@/lib/inventoryApi';
 import styles from '@/styles/Inventory.module.css';
 import InventoryLayout from '@/components/InventoryLayout';
+import Modal from '@/components/Modal';
+
+type Tone = 'warning' | 'danger' | 'info' | 'neutral';
+
+const ALERT_META: Record<string, { icon: string; label: string; tone: Tone }> = {
+  low_stock: { icon: 'trending_down', label: 'Low stock', tone: 'warning' },
+  out_of_stock: { icon: 'remove_shopping_cart', label: 'Out of stock', tone: 'danger' },
+  overstock: { icon: 'inventory_2', label: 'Overstock', tone: 'info' },
+  expiring_soon: { icon: 'schedule', label: 'Expiring soon', tone: 'warning' }
+};
+
+const TONE_CLASS: Record<Tone, string> = {
+  warning: styles.toneWarning,
+  danger: styles.toneDanger,
+  info: styles.toneInfo,
+  neutral: ''
+};
+
+const BADGE_CLASS: Record<Tone, string> = {
+  warning: 'ui-badge-warning',
+  danger: 'ui-badge-danger',
+  info: 'ui-badge-info',
+  neutral: ''
+};
+
+const DOT_CLASS: Record<Tone, string> = {
+  warning: styles.dotWarning,
+  danger: styles.dotDanger,
+  info: styles.dotInfo,
+  neutral: ''
+};
+
+const STATUS_OPTIONS = [
+  { value: 'false', label: 'Active' },
+  { value: 'true', label: 'Resolved' },
+  { value: '', label: 'All' }
+];
+
+function getMeta(type: string) {
+  return ALERT_META[type] || { icon: 'warning', label: type.replace(/_/g, ' '), tone: 'neutral' as Tone };
+}
+
+function formatDate(dateStr: string | null | undefined) {
+  if (!dateStr) return '-';
+  return new Date(dateStr).toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit'
+  });
+}
 
 export default function AlertsPage() {
   const [alerts, setAlerts] = useState<StockAlert[]>([]);
@@ -18,14 +69,14 @@ export default function AlertsPage() {
   const [success, setSuccess] = useState('');
   const [resolvedFilter, setResolvedFilter] = useState<string>('false');
   const [alertTypeFilter, setAlertTypeFilter] = useState('');
+  const [resolving, setResolving] = useState<StockAlert | null>(null);
+  const [busy, setBusy] = useState(false);
+  const successTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEffect(() => {
-    loadAlerts();
-  }, [resolvedFilter, alertTypeFilter]);
-
-  const loadAlerts = async () => {
+  const loadAlerts = useCallback(async () => {
     try {
       setLoading(true);
+      setError('');
       const isResolved = resolvedFilter === '' ? undefined : resolvedFilter === 'true';
       const data = await listAlerts({
         is_resolved: isResolved,
@@ -38,71 +89,51 @@ export default function AlertsPage() {
     } finally {
       setLoading(false);
     }
+  }, [resolvedFilter, alertTypeFilter]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    loadAlerts();
+  }, [loadAlerts]);
+
+  useEffect(() => {
+    return () => {
+      if (successTimer.current) clearTimeout(successTimer.current);
+    };
+  }, []);
+
+  const flashSuccess = (message: string) => {
+    setSuccess(message);
+    if (successTimer.current) clearTimeout(successTimer.current);
+    successTimer.current = setTimeout(() => setSuccess(''), 3000);
   };
 
   const handleAcknowledge = async (alertId: number) => {
     try {
       await acknowledgeAlert(alertId, 'Admin');
-      setSuccess('Alert acknowledged');
+      flashSuccess('Alert acknowledged.');
       loadAlerts();
-      setTimeout(() => setSuccess(''), 3000);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to acknowledge alert');
     }
   };
 
-  const handleResolve = async (alertId: number) => {
+  const confirmResolve = async () => {
+    if (!resolving) return;
+    setBusy(true);
     try {
-      await resolveAlert(alertId, 'Admin');
-      setSuccess('Alert resolved');
+      await resolveAlert(resolving.id, 'Admin');
+      setResolving(null);
+      flashSuccess('Alert resolved.');
       loadAlerts();
-      setTimeout(() => setSuccess(''), 3000);
     } catch (err) {
+      setResolving(null);
       setError(err instanceof Error ? err.message : 'Failed to resolve alert');
+    } finally {
+      setBusy(false);
     }
   };
 
-  const getAlertIcon = (type: string) => {
-    switch (type) {
-      case 'low_stock': return 'trending_down';
-      case 'out_of_stock': return 'remove_shopping_cart';
-      case 'overstock': return 'inventory_2';
-      case 'expiring_soon': return 'schedule';
-      default: return 'warning';
-    }
-  };
-
-  const getAlertColor = (type: string) => {
-    switch (type) {
-      case 'low_stock': return styles.statusWarning;
-      case 'out_of_stock': return styles.statusDanger;
-      case 'overstock': return styles.statusInfo;
-      case 'expiring_soon': return styles.statusWarning;
-      default: return '';
-    }
-  };
-
-  const getAlertBgColor = (type: string) => {
-    switch (type) {
-      case 'low_stock': return 'rgba(245, 158, 11, 0.1)';
-      case 'out_of_stock': return 'rgba(239, 68, 68, 0.1)';
-      case 'overstock': return 'rgba(59, 130, 246, 0.1)';
-      case 'expiring_soon': return 'rgba(245, 158, 11, 0.1)';
-      default: return 'rgba(100, 116, 139, 0.1)';
-    }
-  };
-
-  const formatDate = (dateStr: string | null | undefined) => {
-    if (!dateStr) return '-';
-    return new Date(dateStr).toLocaleString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      hour: 'numeric',
-      minute: '2-digit'
-    });
-  };
-
-  // Count active alerts by type
   const activeAlerts = alerts.filter(a => !a.is_resolved);
   const alertCounts = {
     low_stock: activeAlerts.filter(a => a.alert_type === 'low_stock').length,
@@ -112,216 +143,187 @@ export default function AlertsPage() {
   };
 
   return (
-    <InventoryLayout>
-    <div className={styles.container}>
-      {/* Header */}
-      <div className={styles.pageHeader}>
-        <div>
-          <Link href="/inventory" className={styles.secondaryBtn} style={{ marginBottom: '0.5rem', display: 'inline-flex' }}>
-            <span className="material-symbols-outlined">arrow_back</span>
-            Back
-          </Link>
-          <h1 className={styles.pageTitle}>
-            <span className="material-symbols-outlined">notifications_active</span>
-            Stock Alerts
-          </h1>
-        </div>
-      </div>
+    <InventoryLayout
+      title="Stock alerts"
+      description="Review low stock, overstock and expiry warnings, then acknowledge or resolve them."
+    >
+      <Head>
+        <title>Stock alerts | Inventory</title>
+      </Head>
 
-      {/* Messages */}
-      {success && (
-        <div className={styles.successMessage}>
-          <span className="material-symbols-outlined">check_circle</span>
-          {success}
-        </div>
-      )}
-      {error && (
-        <div className={styles.errorMessage}>
-          <span className="material-symbols-outlined">error</span>
-          {error}
-        </div>
-      )}
-
-      {/* Summary Cards */}
-      {resolvedFilter === 'false' && (
-        <div className={styles.statsGrid}>
-          <div className={styles.statCard} style={{ borderColor: '#f59e0b' }}>
-            <div className={styles.statIcon} style={{ background: 'rgba(245, 158, 11, 0.2)', color: '#f59e0b' }}>
-              <span className="material-symbols-outlined">trending_down</span>
-            </div>
-            <div className={styles.statContent}>
-              <span className={styles.statValue}>{alertCounts.low_stock}</span>
-              <span className={styles.statLabel}>Low Stock</span>
-            </div>
+      <div className={styles.stack}>
+        {success && (
+          <div className="ui-alert ui-alert-success" role="status">
+            <span className="material-symbols-outlined" aria-hidden="true">check_circle</span>
+            {success}
           </div>
-          <div className={styles.statCard} style={{ borderColor: '#ef4444' }}>
-            <div className={styles.statIcon} style={{ background: 'rgba(239, 68, 68, 0.2)', color: '#ef4444' }}>
-              <span className="material-symbols-outlined">remove_shopping_cart</span>
-            </div>
-            <div className={styles.statContent}>
-              <span className={styles.statValue}>{alertCounts.out_of_stock}</span>
-              <span className={styles.statLabel}>Out of Stock</span>
-            </div>
+        )}
+        {error && (
+          <div className="ui-alert ui-alert-danger" role="alert">
+            <span className="material-symbols-outlined" aria-hidden="true">error</span>
+            <span style={{ flex: 1 }}>{error}</span>
+            <button type="button" className="ui-btn ui-btn-sm" onClick={loadAlerts}>
+              Try again
+            </button>
           </div>
-          <div className={styles.statCard} style={{ borderColor: '#3b82f6' }}>
-            <div className={styles.statIcon} style={{ background: 'rgba(59, 130, 246, 0.2)', color: '#3b82f6' }}>
-              <span className="material-symbols-outlined">inventory_2</span>
-            </div>
-            <div className={styles.statContent}>
-              <span className={styles.statValue}>{alertCounts.overstock}</span>
-              <span className={styles.statLabel}>Overstock</span>
-            </div>
-          </div>
-          <div className={styles.statCard} style={{ borderColor: '#f59e0b' }}>
-            <div className={styles.statIcon} style={{ background: 'rgba(245, 158, 11, 0.2)', color: '#f59e0b' }}>
-              <span className="material-symbols-outlined">schedule</span>
-            </div>
-            <div className={styles.statContent}>
-              <span className={styles.statValue}>{alertCounts.expiring_soon}</span>
-              <span className={styles.statLabel}>Expiring Soon</span>
-            </div>
-          </div>
-        </div>
-      )}
+        )}
 
-      {/* Filters */}
-      <div className={styles.filters}>
-        <div className={styles.filterGroup}>
-          <label className={styles.filterLabel}>Status</label>
-          <select
-            className={styles.filterSelect}
-            value={resolvedFilter}
-            onChange={(e) => setResolvedFilter(e.target.value)}
-          >
-            <option value="false">Active</option>
-            <option value="true">Resolved</option>
-            <option value="">All</option>
-          </select>
-        </div>
-        <div className={styles.filterGroup}>
-          <label className={styles.filterLabel}>Alert Type</label>
-          <select
-            className={styles.filterSelect}
-            value={alertTypeFilter}
-            onChange={(e) => setAlertTypeFilter(e.target.value)}
-          >
-            <option value="">All Types</option>
-            <option value="low_stock">Low Stock</option>
-            <option value="out_of_stock">Out of Stock</option>
-            <option value="overstock">Overstock</option>
-            <option value="expiring_soon">Expiring Soon</option>
-          </select>
-        </div>
-      </div>
-
-      {/* Alerts List */}
-      {loading ? (
-        <div className={styles.loading}>
-          <span className="material-symbols-outlined">sync</span>
-          Loading alerts...
-        </div>
-      ) : alerts.length === 0 ? (
-        <div className={styles.emptyState} style={{ padding: '4rem', background: '#1e293b', borderRadius: '0.75rem' }}>
-          <span className="material-symbols-outlined">check_circle</span>
-          <p>{resolvedFilter === 'false' ? 'No active alerts - all clear!' : 'No alerts found'}</p>
-        </div>
-      ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-          {alerts.map(alert => (
-            <div
-              key={alert.id}
-              style={{
-                background: getAlertBgColor(alert.alert_type),
-                border: `1px solid ${alert.is_resolved ? 'rgba(100, 116, 139, 0.3)' : 'rgba(255, 255, 255, 0.1)'}`,
-                borderRadius: '0.75rem',
-                padding: '1rem 1.5rem',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '1rem',
-                opacity: alert.is_resolved ? 0.6 : 1
-              }}
-            >
-              {/* Icon */}
-              <div
-                style={{
-                  width: '48px',
-                  height: '48px',
-                  borderRadius: '50%',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  background: alert.is_resolved ? 'rgba(100, 116, 139, 0.2)' : getAlertBgColor(alert.alert_type),
-                  flexShrink: 0
-                }}
-              >
-                <span
-                  className="material-symbols-outlined"
-                  style={{
-                    fontSize: '24px',
-                    color: alert.is_resolved ? '#64748b' : (
-                      alert.alert_type === 'out_of_stock' ? '#ef4444' :
-                      alert.alert_type === 'overstock' ? '#3b82f6' : '#f59e0b'
-                    )
-                  }}
-                >
-                  {alert.is_resolved ? 'check_circle' : getAlertIcon(alert.alert_type)}
-                </span>
-              </div>
-
-              {/* Content */}
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.25rem' }}>
-                  <span className={`${styles.statusBadge} ${getAlertColor(alert.alert_type)}`}>
-                    {alert.alert_type.replace('_', ' ')}
+        {resolvedFilter === 'false' && (
+          <div className={styles.statsGrid}>
+            {(Object.keys(alertCounts) as Array<keyof typeof alertCounts>).map(key => {
+              const meta = getMeta(key);
+              return (
+                <div key={key} className="ui-stat">
+                  <span className={`ui-stat-label ${styles.statTop}`}>
+                    <span className={`${styles.dot} ${DOT_CLASS[meta.tone]}`} aria-hidden="true" />
+                    {meta.label}
                   </span>
-                  {alert.is_acknowledged && !alert.is_resolved && (
-                    <span className={`${styles.statusBadge} ${styles.statusInfo}`}>
-                      Acknowledged
-                    </span>
-                  )}
-                  {alert.is_resolved && (
-                    <span className={`${styles.statusBadge} ${styles.statusSuccess}`}>
-                      Resolved
-                    </span>
+                  {loading ? (
+                    <span className="ui-skeleton" style={{ height: 32, width: 48 }} />
+                  ) : (
+                    <span className="ui-stat-value">{alertCounts[key]}</span>
                   )}
                 </div>
-                <p style={{ margin: 0, color: '#f8fafc', fontWeight: 500 }}>
-                  {alert.message}
-                </p>
-                <p style={{ margin: '0.25rem 0 0', color: '#94a3b8', fontSize: '0.875rem' }}>
-                  Created: {formatDate(alert.created_at)}
-                  {alert.resolved_at && ` • Resolved: ${formatDate(alert.resolved_at)}`}
-                </p>
-              </div>
+              );
+            })}
+          </div>
+        )}
 
-              {/* Actions */}
-              {!alert.is_resolved && (
-                <div style={{ display: 'flex', gap: '0.5rem', flexShrink: 0 }}>
-                  {!alert.is_acknowledged && (
-                    <button
-                      className={styles.secondaryBtn}
-                      onClick={() => handleAcknowledge(alert.id)}
-                      title="Acknowledge"
-                    >
-                      <span className="material-symbols-outlined">visibility</span>
-                      Acknowledge
-                    </button>
-                  )}
-                  <button
-                    className={styles.primaryBtn}
-                    onClick={() => handleResolve(alert.id)}
-                    title="Resolve"
-                  >
-                    <span className="material-symbols-outlined">check</span>
-                    Resolve
-                  </button>
-                </div>
-              )}
+        <div className={`ui-card ${styles.filters}`}>
+          <div className={`ui-field ${styles.filterField}`}>
+            <span className="ui-label" id="alert-status-label">Status</span>
+            <div className={styles.chipRow} role="group" aria-labelledby="alert-status-label">
+              {STATUS_OPTIONS.map(opt => (
+                <button
+                  key={opt.label}
+                  type="button"
+                  className="ui-chip"
+                  aria-pressed={resolvedFilter === opt.value}
+                  onClick={() => setResolvedFilter(opt.value)}
+                >
+                  {opt.label}
+                </button>
+              ))}
             </div>
-          ))}
+          </div>
+          <div className={`ui-field ${styles.filterField}`}>
+            <label className="ui-label" htmlFor="alert-type">Alert type</label>
+            <select
+              id="alert-type"
+              className="ui-select"
+              value={alertTypeFilter}
+              onChange={(e) => setAlertTypeFilter(e.target.value)}
+            >
+              <option value="">All types</option>
+              <option value="low_stock">Low stock</option>
+              <option value="out_of_stock">Out of stock</option>
+              <option value="overstock">Overstock</option>
+              <option value="expiring_soon">Expiring soon</option>
+            </select>
+          </div>
         </div>
-      )}
-    </div>
+
+        {loading ? (
+          <div className={styles.stateBlock} aria-busy="true" aria-label="Loading alerts">
+            {[0, 1, 2, 3].map(i => (
+              <div key={i} className={`ui-skeleton ${styles.skelStat}`} />
+            ))}
+          </div>
+        ) : alerts.length === 0 && !error ? (
+          <div className="ui-empty">
+            <span className="material-symbols-outlined ui-empty-icon" aria-hidden="true">check_circle</span>
+            <h2>{resolvedFilter === 'false' ? 'No active alerts' : 'No alerts found'}</h2>
+            <p>
+              {resolvedFilter === 'false'
+                ? 'Stock levels are within their limits.'
+                : 'Try a different status or alert type.'}
+            </p>
+          </div>
+        ) : (
+          <ul className={styles.alertList}>
+            {alerts.map(alert => {
+              const meta = getMeta(alert.alert_type);
+              return (
+                <li
+                  key={alert.id}
+                  className={`${styles.alertItem} ${alert.is_resolved ? styles.alertResolved : ''}`}
+                >
+                  <span
+                    className={`${styles.alertIcon} ${alert.is_resolved ? styles.toneSuccess : TONE_CLASS[meta.tone]}`}
+                  >
+                    <span className="material-symbols-outlined" aria-hidden="true">
+                      {alert.is_resolved ? 'check_circle' : meta.icon}
+                    </span>
+                  </span>
+
+                  <div className={styles.alertBody}>
+                    <div className={styles.alertBadges}>
+                      <span className={`ui-badge ${BADGE_CLASS[meta.tone]}`}>{meta.label}</span>
+                      {alert.is_acknowledged && !alert.is_resolved && (
+                        <span className="ui-badge ui-badge-info">Acknowledged</span>
+                      )}
+                      {alert.is_resolved && <span className="ui-badge ui-badge-success">Resolved</span>}
+                    </div>
+                    <p className={styles.alertMessage}>{alert.message}</p>
+                    <p className={styles.alertMeta}>
+                      Created {formatDate(alert.created_at)}
+                      {alert.resolved_at && ` · Resolved ${formatDate(alert.resolved_at)}`}
+                    </p>
+                  </div>
+
+                  {!alert.is_resolved && (
+                    <div className={styles.alertActions}>
+                      {!alert.is_acknowledged && (
+                        <button
+                          type="button"
+                          className="ui-btn ui-btn-sm"
+                          onClick={() => handleAcknowledge(alert.id)}
+                        >
+                          <span className="material-symbols-outlined" aria-hidden="true">visibility</span>
+                          Acknowledge
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="ui-btn ui-btn-primary ui-btn-sm"
+                        onClick={() => setResolving(alert)}
+                      >
+                        <span className="material-symbols-outlined" aria-hidden="true">check</span>
+                        Resolve
+                      </button>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+
+      <Modal
+        open={resolving !== null}
+        size="sm"
+        title="Resolve this alert?"
+        description={resolving?.message}
+        busy={busy}
+        onClose={() => setResolving(null)}
+        footer={
+          <>
+            <button type="button" className="ui-btn" onClick={() => setResolving(null)} disabled={busy}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="ui-btn ui-btn-primary"
+              onClick={confirmResolve}
+              disabled={busy}
+              data-autofocus
+            >
+              {busy ? 'Resolving...' : 'Resolve alert'}
+            </button>
+          </>
+        }
+      />
     </InventoryLayout>
   );
 }

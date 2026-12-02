@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import Head from 'next/head';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import {
@@ -15,305 +16,362 @@ import {
   Category,
   Supplier
 } from '@/lib/inventoryApi';
-import { listProducts } from '@/lib/api';
-import styles from '@/styles/Inventory.module.css';
+import { listProducts, Product } from '@/lib/api';
 import InventoryLayout from '@/components/InventoryLayout';
+import Modal from '@/components/Modal';
+import Page from '@/components/Page';
+import styles from '@/styles/InventoryTables.module.css';
+
+const moneyFormat = new Intl.NumberFormat('en-US', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2
+});
+const formatMoney = (value: number) => `QAR ${moneyFormat.format(value || 0)}`;
+const numberFormat = new Intl.NumberFormat('en-US');
+
+type LoadResult = { key: string; stocks: InventoryStock[]; count: number; error: string };
+
+type StockStatus = { label: string; badge: string; bar: string };
+
+function getStockStatus(stock: InventoryStock): StockStatus {
+  if (stock.quantity_on_hand === 0) return { label: 'Out of stock', badge: 'ui-badge-danger', bar: styles.barDanger };
+  if (stock.quantity_on_hand <= stock.safety_stock) return { label: 'Critical', badge: 'ui-badge-danger', bar: styles.barDanger };
+  if (stock.quantity_on_hand <= stock.reorder_point) return { label: 'Low stock', badge: 'ui-badge-warning', bar: styles.barWarning };
+  if (stock.quantity_on_hand >= stock.max_stock_level) return { label: 'Overstock', badge: 'ui-badge-info', bar: styles.barInfo };
+  return { label: 'In stock', badge: 'ui-badge-success', bar: '' };
+}
+
+const productLabel = (p: Product) => `${p.product_name || p.filename}${p.sku ? ` (${p.sku})` : ''}`;
 
 export default function StockPage() {
   const router = useRouter();
-  const [stocks, setStocks] = useState<InventoryStock[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
-  const [products, setProducts] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
-  
+  const [products, setProducts] = useState<Product[]>([]);
+  const [result, setResult] = useState<LoadResult | null>(null);
+  const [reload, setReload] = useState(0);
+  const [toast, setToast] = useState('');
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   // Filters
   const [selectedWarehouse, setSelectedWarehouse] = useState<number | undefined>();
   const [selectedCategory, setSelectedCategory] = useState<number | undefined>();
   const [lowStockOnly, setLowStockOnly] = useState(router.query.low_stock === 'true');
-  
-  // Modals
+
+  // Dialogs
   const [showAddStock, setShowAddStock] = useState(false);
-  const [showMovement, setShowMovement] = useState(false);
   const [selectedStock, setSelectedStock] = useState<InventoryStock | null>(null);
-  
+
   // Pagination
   const [page, setPage] = useState(0);
-  const [totalCount, setTotalCount] = useState(0);
   const limit = 20;
 
-  useEffect(() => {
-    loadInitialData();
+  const key = `${selectedWarehouse ?? ''}|${selectedCategory ?? ''}|${lowStockOnly}|${page}|${reload}`;
+
+  const showToast = useCallback((message: string) => {
+    setToast(message);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(''), 3800);
   }, []);
 
   useEffect(() => {
-    loadStock();
-  }, [selectedWarehouse, selectedCategory, lowStockOnly, page]);
+    let cancelled = false;
+    Promise.all([listWarehouses(true), listCategories(true), listSuppliers(undefined, true), listProducts(0, 1000)])
+      .then(([warehousesData, categoriesData, suppliersData, productsData]) => {
+        if (cancelled) return;
+        setWarehouses(warehousesData.warehouses || []);
+        setCategories(categoriesData.categories || []);
+        setSuppliers(suppliersData.suppliers || []);
+        setProducts(productsData.products || []);
+      })
+      .catch((err) => console.error('Failed to load initial data:', err));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
-  const loadInitialData = async () => {
-    try {
-      const [warehousesData, categoriesData, suppliersData, productsData] = await Promise.all([
-        listWarehouses(true),
-        listCategories(true),
-        listSuppliers(undefined, true),
-        listProducts(0, 1000)
-      ]);
-      setWarehouses(warehousesData.warehouses || []);
-      setCategories(categoriesData.categories || []);
-      setSuppliers(suppliersData.suppliers || []);
-      setProducts(productsData.products || []);
-    } catch (err) {
-      console.error('Failed to load initial data:', err);
-    }
-  };
-
-  const loadStock = async () => {
-    try {
-      setLoading(true);
-      const data = await listStock({
-        warehouse_id: selectedWarehouse,
-        category_id: selectedCategory,
-        low_stock_only: lowStockOnly,
-        skip: page * limit,
-        limit
+  useEffect(() => {
+    let cancelled = false;
+    listStock({
+      warehouse_id: selectedWarehouse,
+      category_id: selectedCategory,
+      low_stock_only: lowStockOnly,
+      skip: page * limit,
+      limit
+    })
+      .then((data) => {
+        if (!cancelled) setResult({ key, stocks: data.stock || [], count: data.count || 0, error: '' });
+      })
+      .catch((err) => {
+        console.error(err);
+        if (!cancelled) {
+          setResult({
+            key,
+            stocks: [],
+            count: 0,
+            error: err instanceof Error && err.message ? err.message : 'The stock list did not load.'
+          });
+        }
       });
-      setStocks(data.stock || []);
-      setTotalCount(data.count || 0);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load stock');
-    } finally {
-      setLoading(false);
-    }
-  };
+    return () => {
+      cancelled = true;
+    };
+  }, [key, selectedWarehouse, selectedCategory, lowStockOnly, page]);
 
-  const getStockStatus = (stock: InventoryStock) => {
-    if (stock.quantity_on_hand === 0) return { label: 'Out of Stock', class: styles.statusDanger };
-    if (stock.quantity_on_hand <= stock.safety_stock) return { label: 'Critical', class: styles.statusDanger };
-    if (stock.quantity_on_hand <= stock.reorder_point) return { label: 'Low Stock', class: styles.statusWarning };
-    if (stock.quantity_on_hand >= stock.max_stock_level) return { label: 'Overstock', class: styles.statusInfo };
-    return { label: 'In Stock', class: styles.statusSuccess };
-  };
+  useEffect(
+    () => () => {
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+    },
+    []
+  );
 
-  const getStockProgressColor = (stock: InventoryStock) => {
-    const percentage = (stock.quantity_on_hand / stock.max_stock_level) * 100;
-    if (percentage === 0) return '#ef4444';
-    if (percentage < 20) return '#ef4444';
-    if (percentage < 40) return '#f59e0b';
-    if (percentage > 100) return '#06b6d4';
-    return '#10b981';
-  };
+  const initialLoad = result === null;
+  const refreshing = result !== null && result.key !== key;
+  const stocks = result?.stocks ?? [];
+  const totalCount = result?.count ?? 0;
+  const loadError = result && !refreshing ? result.error : '';
+  const hasFilters = selectedWarehouse !== undefined || selectedCategory !== undefined || lowStockOnly;
 
-  const formatCurrency = (value: number) => {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: 'QAR',
-      minimumFractionDigits: 2
-    }).format(value);
-  };
-
-  const handleOpenMovement = (stock: InventoryStock) => {
-    setSelectedStock(stock);
-    setShowMovement(true);
+  const clearFilters = () => {
+    setSelectedWarehouse(undefined);
+    setSelectedCategory(undefined);
+    setLowStockOnly(false);
+    setPage(0);
   };
 
   return (
     <InventoryLayout>
-    <div className={styles.container}>
-      {/* Header */}
-      <div className={styles.pageHeader}>
-        <div>
-          <Link href="/inventory" className={styles.secondaryBtn} style={{ marginBottom: '0.5rem', display: 'inline-flex' }}>
-            <span className="material-symbols-outlined">arrow_back</span>
-            Back
-          </Link>
-          <h1 className={styles.pageTitle}>
-            <span className="material-symbols-outlined">package_2</span>
-            Stock Management
-          </h1>
-        </div>
-        <div className={styles.pageActions}>
-          <button className={styles.primaryBtn} onClick={() => setShowAddStock(true)}>
-            <span className="material-symbols-outlined">add</span>
-            Add Stock Record
+      <Head>
+        <title>Stock · NABCO Inventory</title>
+      </Head>
+      <Page
+        title="Stock"
+        description={initialLoad ? 'Loading stock' : `${numberFormat.format(totalCount)} ${totalCount === 1 ? 'record' : 'records'}`}
+        actions={
+          <button type="button" className="ui-btn ui-btn-primary" onClick={() => setShowAddStock(true)}>
+            <span className="material-symbols-outlined" aria-hidden="true">add</span>
+            Add stock record
           </button>
-        </div>
-      </div>
-
-      {/* Messages */}
-      {success && (
-        <div className={styles.successMessage}>
-          <span className="material-symbols-outlined">check_circle</span>
-          {success}
-        </div>
-      )}
-      {error && (
-        <div className={styles.errorMessage}>
-          <span className="material-symbols-outlined">error</span>
-          {error}
-        </div>
-      )}
-
-      {/* Filters */}
-      <div className={styles.filters}>
-        <div className={styles.filterGroup}>
-          <label className={styles.filterLabel}>Warehouse</label>
-          <select
-            className={styles.filterSelect}
-            value={selectedWarehouse || ''}
-            onChange={(e) => setSelectedWarehouse(e.target.value ? Number(e.target.value) : undefined)}
+        }
+      >
+        <div className={styles.toolbar} role="group" aria-label="Filter stock">
+          <div className={styles.filter}>
+            <label className="ui-sr-only" htmlFor="stock-warehouse">Warehouse</label>
+            <select
+              id="stock-warehouse"
+              className="ui-select"
+              value={selectedWarehouse ?? ''}
+              onChange={(e) => {
+                setSelectedWarehouse(e.target.value ? Number(e.target.value) : undefined);
+                setPage(0);
+              }}
+            >
+              <option value="">All warehouses</option>
+              {warehouses.map((w) => (
+                <option key={w.id} value={w.id}>{w.name}</option>
+              ))}
+            </select>
+          </div>
+          <div className={styles.filter}>
+            <label className="ui-sr-only" htmlFor="stock-category">Category</label>
+            <select
+              id="stock-category"
+              className="ui-select"
+              value={selectedCategory ?? ''}
+              onChange={(e) => {
+                setSelectedCategory(e.target.value ? Number(e.target.value) : undefined);
+                setPage(0);
+              }}
+            >
+              <option value="">All categories</option>
+              {categories.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+          </div>
+          <button
+            type="button"
+            className="ui-chip"
+            aria-pressed={lowStockOnly}
+            onClick={() => {
+              setLowStockOnly((v) => !v);
+              setPage(0);
+            }}
           >
-            <option value="">All Warehouses</option>
-            {warehouses.map(w => (
-              <option key={w.id} value={w.id}>{w.name}</option>
-            ))}
-          </select>
-        </div>
-        <div className={styles.filterGroup}>
-          <label className={styles.filterLabel}>Category</label>
-          <select
-            className={styles.filterSelect}
-            value={selectedCategory || ''}
-            onChange={(e) => setSelectedCategory(e.target.value ? Number(e.target.value) : undefined)}
-          >
-            <option value="">All Categories</option>
-            {categories.map(c => (
-              <option key={c.id} value={c.id}>{c.name}</option>
-            ))}
-          </select>
-        </div>
-        <div className={styles.filterCheckbox}>
-          <input
-            type="checkbox"
-            id="lowStockOnly"
-            checked={lowStockOnly}
-            onChange={(e) => setLowStockOnly(e.target.checked)}
-          />
-          <label htmlFor="lowStockOnly">Low Stock Only</label>
-        </div>
-      </div>
-
-      {/* Stock Table */}
-      {loading ? (
-        <div className={styles.loading}>
-          <span className="material-symbols-outlined">sync</span>
-          Loading stock data...
-        </div>
-      ) : stocks.length === 0 ? (
-        <div className={styles.emptyState} style={{ padding: '4rem', background: '#1e293b', borderRadius: '0.75rem' }}>
-          <span className="material-symbols-outlined">inventory_2</span>
-          <p>No stock records found</p>
-          <button className={styles.primaryBtn} onClick={() => setShowAddStock(true)}>
-            Add Stock Record
+            <span className="material-symbols-outlined" aria-hidden="true" style={{ fontSize: 18 }}>warning</span>
+            Low stock only
           </button>
+          {hasFilters && (
+            <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" onClick={clearFilters}>
+              Clear filters
+            </button>
+          )}
         </div>
-      ) : (
-        <>
-          <table className={styles.dataTable}>
-            <thead>
-              <tr>
-                <th>Product</th>
-                <th>Warehouse</th>
-                <th>Quantity</th>
-                <th>Status</th>
-                <th>Reorder Point</th>
-                <th>Unit Cost</th>
-                <th>Value</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {stocks.map(stock => {
-                const status = getStockStatus(stock);
-                const progressWidth = Math.min((stock.quantity_on_hand / stock.max_stock_level) * 100, 100);
-                return (
-                  <tr key={stock.id}>
-                    <td>
-                      <div className={styles.productName}>
-                        {stock.product?.product_name || stock.product?.filename || 'N/A'}
-                      </div>
-                      <span className={styles.quantitySub}>{stock.product?.sku || ''}</span>
-                    </td>
-                    <td>{stock.warehouse?.name || 'N/A'}</td>
-                    <td>
-                      <div className={styles.quantityDisplay}>
-                        <span className={styles.quantityMain}>{stock.quantity_on_hand}</span>
-                        <span className={styles.quantitySub}>
-                          Avail: {stock.quantity_available} | Res: {stock.quantity_reserved}
-                        </span>
-                        <div className={styles.stockProgress}>
-                          <div 
-                            className={styles.stockProgressBar}
-                            style={{ 
-                              width: `${progressWidth}%`,
-                              background: getStockProgressColor(stock)
-                            }}
-                          />
-                        </div>
-                      </div>
-                    </td>
-                    <td>
-                      <span className={`${styles.statusBadge} ${status.class}`}>
-                        {status.label}
-                      </span>
-                    </td>
-                    <td>{stock.reorder_point}</td>
-                    <td>{formatCurrency(stock.unit_cost)}</td>
-                    <td>{formatCurrency(stock.quantity_on_hand * stock.average_cost)}</td>
-                    <td>
-                      <div className={styles.tableActions}>
-                        <button 
-                          className={`${styles.iconBtn} ${styles.edit}`}
-                          onClick={() => handleOpenMovement(stock)}
-                          title="Add Movement"
-                        >
-                          <span className="material-symbols-outlined">swap_horiz</span>
-                        </button>
-                        <Link 
-                          href={`/inventory/stock/${stock.id}`}
-                          className={styles.iconBtn}
-                          title="View Details"
-                        >
-                          <span className="material-symbols-outlined">visibility</span>
-                        </Link>
-                      </div>
-                    </td>
+
+        {loadError && (
+          <div className={`ui-alert ui-alert-danger ${styles.alertRow}`} role="alert">
+            <span className="material-symbols-outlined" aria-hidden="true">error</span>
+            <span>{loadError} Check your connection and try again.</span>
+            <button type="button" className="ui-btn ui-btn-sm" onClick={() => setReload((n) => n + 1)}>
+              Try again
+            </button>
+          </div>
+        )}
+
+        {initialLoad && (
+          <div className="ui-table-wrap" aria-busy="true">
+            <table className="ui-table">
+              <caption className="ui-sr-only">Loading stock</caption>
+              <tbody>
+                {Array.from({ length: 6 }).map((_, i) => (
+                  <tr key={i} className={styles.skelRow}>
+                    <td><span className={`ui-skeleton ${styles.skelCell} ${styles.skelCellWide}`} /></td>
+                    <td><span className={`ui-skeleton ${styles.skelCell}`} /></td>
+                    <td><span className={`ui-skeleton ${styles.skelCell}`} /></td>
+                    <td><span className={`ui-skeleton ${styles.skelCell}`} /></td>
+                    <td><span className={`ui-skeleton ${styles.skelCell} ${styles.skelCellWide}`} /></td>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
 
-          {/* Pagination */}
-          <div className={styles.pagination}>
-            <span className={styles.paginationInfo}>
-              Showing {page * limit + 1} to {Math.min((page + 1) * limit, totalCount)} of {totalCount} records
-            </span>
-            <div className={styles.paginationButtons}>
-              <button
-                className={styles.paginationBtn}
-                onClick={() => setPage(p => p - 1)}
-                disabled={page === 0}
-              >
-                <span className="material-symbols-outlined">chevron_left</span>
-                Previous
-              </button>
-              <button
-                className={styles.paginationBtn}
-                onClick={() => setPage(p => p + 1)}
-                disabled={(page + 1) * limit >= totalCount}
-              >
-                Next
-                <span className="material-symbols-outlined">chevron_right</span>
-              </button>
+        {!initialLoad && !loadError && stocks.length === 0 && (
+          <div className={styles.emptyBox}>
+            <div className={`ui-empty ${styles.emptyInner}`}>
+              <span className="material-symbols-outlined ui-empty-icon" aria-hidden="true">
+                {hasFilters ? 'search_off' : 'inventory_2'}
+              </span>
+              <h2>{hasFilters ? 'No stock matches those filters' : 'No stock records yet'}</h2>
+              <p>
+                {hasFilters
+                  ? 'Try another warehouse or category, or clear the filters.'
+                  : 'Add a stock record to start tracking quantities, costs and reorder points.'}
+              </p>
+              {hasFilters ? (
+                <button type="button" className="ui-btn" onClick={clearFilters}>Clear filters</button>
+              ) : (
+                <button type="button" className="ui-btn ui-btn-primary" onClick={() => setShowAddStock(true)}>
+                  <span className="material-symbols-outlined" aria-hidden="true">add</span>
+                  Add stock record
+                </button>
+              )}
             </div>
           </div>
-        </>
-      )}
+        )}
 
-      {/* Add Stock Modal */}
+        {!initialLoad && stocks.length > 0 && (
+          <>
+            <div className="ui-table-wrap" aria-busy={refreshing} style={refreshing ? { opacity: 0.6 } : undefined}>
+              <table className="ui-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Product</th>
+                    <th scope="col">Warehouse</th>
+                    <th scope="col" className="ui-num">On hand</th>
+                    <th scope="col">Status</th>
+                    <th scope="col" className="ui-num">Reorder point</th>
+                    <th scope="col" className="ui-num">Unit cost</th>
+                    <th scope="col" className="ui-num">Value</th>
+                    <th scope="col" className={styles.actionsCol}>
+                      <span className="ui-sr-only">Actions</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {stocks.map((stock) => {
+                    const status = getStockStatus(stock);
+                    const name = stock.product?.product_name || stock.product?.filename || 'Unknown product';
+                    const fill = stock.max_stock_level > 0
+                      ? Math.min((stock.quantity_on_hand / stock.max_stock_level) * 100, 100)
+                      : 0;
+                    return (
+                      <tr key={stock.id}>
+                        <td>
+                          <div className={styles.cellStack}>
+                            <span className={styles.cellTitle}>{name}</span>
+                            {stock.product?.sku && (
+                              <span className={`ui-mono ${styles.cellSub}`}>{stock.product.sku}</span>
+                            )}
+                          </div>
+                        </td>
+                        <td className={styles.muted}>{stock.warehouse?.name || '—'}</td>
+                        <td className="ui-num">
+                          <div className={styles.level}>
+                            <span className={styles.levelMain}>{numberFormat.format(stock.quantity_on_hand)}</span>
+                            <span className={styles.levelSub}>
+                              {numberFormat.format(stock.quantity_available)} available, {numberFormat.format(stock.quantity_reserved)} reserved
+                            </span>
+                            <span className={styles.bar} aria-hidden="true">
+                              <span className={`${styles.barFill} ${status.bar}`} style={{ width: `${fill}%` }} />
+                            </span>
+                          </div>
+                        </td>
+                        <td>
+                          <span className={`ui-badge ${status.badge}`}>{status.label}</span>
+                        </td>
+                        <td className="ui-num">{numberFormat.format(stock.reorder_point)}</td>
+                        <td className="ui-num">{formatMoney(stock.unit_cost)}</td>
+                        <td className="ui-num">{formatMoney(stock.quantity_on_hand * stock.average_cost)}</td>
+                        <td>
+                          <div className={styles.rowActions}>
+                            <button
+                              type="button"
+                              className="ui-btn ui-btn-ghost ui-btn-icon ui-btn-sm"
+                              aria-label={`Record movement for ${name}`}
+                              title="Record movement"
+                              onClick={() => setSelectedStock(stock)}
+                            >
+                              <span className="material-symbols-outlined" aria-hidden="true">swap_horiz</span>
+                            </button>
+                            <Link
+                              href={`/inventory/stock/${stock.id}`}
+                              className="ui-btn ui-btn-ghost ui-btn-icon ui-btn-sm"
+                              aria-label={`View details for ${name}`}
+                              title="View details"
+                            >
+                              <span className="material-symbols-outlined" aria-hidden="true">visibility</span>
+                            </Link>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <nav className={styles.pagination} aria-label="Stock pagination">
+              <span>
+                Showing {numberFormat.format(page * limit + 1)} to {numberFormat.format(Math.min((page + 1) * limit, totalCount))} of {numberFormat.format(totalCount)} records
+              </span>
+              <div className={styles.paginationButtons}>
+                <button
+                  type="button"
+                  className="ui-btn ui-btn-sm"
+                  onClick={() => setPage((p) => p - 1)}
+                  disabled={page === 0}
+                >
+                  <span className="material-symbols-outlined" aria-hidden="true">chevron_left</span>
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  className="ui-btn ui-btn-sm"
+                  onClick={() => setPage((p) => p + 1)}
+                  disabled={(page + 1) * limit >= totalCount}
+                >
+                  Next
+                  <span className="material-symbols-outlined" aria-hidden="true">chevron_right</span>
+                </button>
+              </div>
+            </nav>
+          </>
+        )}
+      </Page>
+
       {showAddStock && (
         <AddStockModal
           warehouses={warehouses}
@@ -321,59 +379,59 @@ export default function StockPage() {
           suppliers={suppliers}
           products={products}
           onClose={() => setShowAddStock(false)}
-          onSuccess={(msg) => {
-            setSuccess(msg);
+          onSaved={(message) => {
             setShowAddStock(false);
-            loadStock();
-            setTimeout(() => setSuccess(''), 3000);
+            showToast(message);
+            setReload((n) => n + 1);
           }}
-          onError={(msg) => setError(msg)}
         />
       )}
 
-      {/* Movement Modal */}
-      {showMovement && selectedStock && (
+      {selectedStock && (
         <MovementModal
           stock={selectedStock}
           warehouses={warehouses}
           suppliers={suppliers}
-          onClose={() => { setShowMovement(false); setSelectedStock(null); }}
-          onSuccess={(msg) => {
-            setSuccess(msg);
-            setShowMovement(false);
+          onClose={() => setSelectedStock(null)}
+          onSaved={(message) => {
             setSelectedStock(null);
-            loadStock();
-            setTimeout(() => setSuccess(''), 3000);
+            showToast(message);
+            setReload((n) => n + 1);
           }}
-          onError={(msg) => setError(msg)}
         />
       )}
-    </div>
+
+      <div className={styles.toastRegion} role="status" aria-live="polite">
+        {toast && (
+          <div className={styles.toast}>
+            <span className="material-symbols-outlined" aria-hidden="true">check_circle</span>
+            {toast}
+          </div>
+        )}
+      </div>
     </InventoryLayout>
   );
 }
 
-// Add Stock Modal Component
-function AddStockModal({ 
-  warehouses, 
-  categories, 
-  suppliers, 
+function AddStockModal({
+  warehouses,
+  categories,
+  suppliers,
   products,
-  onClose, 
-  onSuccess, 
-  onError 
+  onClose,
+  onSaved
 }: {
   warehouses: Warehouse[];
   categories: Category[];
   suppliers: Supplier[];
-  products: any[];
+  products: Product[];
   onClose: () => void;
-  onSuccess: (msg: string) => void;
-  onError: (msg: string) => void;
+  onSaved: (message: string) => void;
 }) {
+  const formId = useId();
   const [formData, setFormData] = useState({
     product_id: '',
-    warehouse_id: warehouses.find(w => w.is_default)?.id || warehouses[0]?.id || 0,
+    warehouse_id: warehouses.find((w) => w.is_default)?.id || warehouses[0]?.id || 0,
     category_id: '',
     supplier_id: '',
     quantity_on_hand: 0,
@@ -385,16 +443,21 @@ function AddStockModal({
     bin_location: ''
   });
   const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  const set = <K extends keyof typeof formData>(field: K, value: (typeof formData)[K]) =>
+    setFormData((current) => ({ ...current, [field]: value }));
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formData.product_id || !formData.warehouse_id) {
-      onError('Product and Warehouse are required');
+      setError('Choose a product and a warehouse.');
       return;
     }
 
+    setError('');
+    setSubmitting(true);
     try {
-      setSubmitting(true);
       await createStock({
         product_id: formData.product_id,
         warehouse_id: Number(formData.warehouse_id),
@@ -408,197 +471,164 @@ function AddStockModal({
         unit_cost: formData.unit_cost,
         bin_location: formData.bin_location || undefined
       });
-      onSuccess('Stock record created successfully');
+      onSaved('Stock record added');
     } catch (err) {
-      onError(err instanceof Error ? err.message : 'Failed to create stock record');
-    } finally {
+      setError(err instanceof Error && err.message ? err.message : 'The stock record was not saved. Try again.');
       setSubmitting(false);
     }
   };
 
-  return (
-    <div className={styles.modal} onClick={onClose}>
-      <div className={styles.modalContent} onClick={e => e.stopPropagation()}>
-        <div className={styles.modalHeader}>
-          <h2 className={styles.modalTitle}>
-            <span className="material-symbols-outlined">add_box</span>
-            Add Stock Record
-          </h2>
-          <button className={styles.modalClose} onClick={onClose}>
-            <span className="material-symbols-outlined">close</span>
-          </button>
-        </div>
-        <form onSubmit={handleSubmit}>
-          <div className={styles.modalBody}>
-            <div className={styles.formGrid}>
-              <div className={`${styles.formGroup} ${styles.formGroupFull}`}>
-                <label className={styles.formLabel}>Product *</label>
-                <select
-                  className={styles.formSelect}
-                  value={formData.product_id}
-                  onChange={(e) => setFormData({...formData, product_id: e.target.value})}
-                  required
-                >
-                  <option value="">Select Product</option>
-                  {products.map(p => (
-                    <option key={p.id} value={p.id}>
-                      {p.product_name || p.filename} {p.sku ? `(${p.sku})` : ''}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Warehouse *</label>
-                <select
-                  className={styles.formSelect}
-                  value={formData.warehouse_id}
-                  onChange={(e) => setFormData({...formData, warehouse_id: Number(e.target.value)})}
-                  required
-                >
-                  {warehouses.map(w => (
-                    <option key={w.id} value={w.id}>{w.name}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Category</label>
-                <select
-                  className={styles.formSelect}
-                  value={formData.category_id}
-                  onChange={(e) => setFormData({...formData, category_id: e.target.value})}
-                >
-                  <option value="">Select Category</option>
-                  {categories.map(c => (
-                    <option key={c.id} value={c.id}>{c.name}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Supplier</label>
-                <select
-                  className={styles.formSelect}
-                  value={formData.supplier_id}
-                  onChange={(e) => setFormData({...formData, supplier_id: e.target.value})}
-                >
-                  <option value="">Select Supplier</option>
-                  {suppliers.map(s => (
-                    <option key={s.id} value={s.id}>{s.name}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Initial Quantity</label>
-                <input
-                  type="number"
-                  className={styles.formInput}
-                  value={formData.quantity_on_hand}
-                  onChange={(e) => setFormData({...formData, quantity_on_hand: Number(e.target.value)})}
-                  min="0"
-                />
-              </div>
-
-              <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Unit Cost (QAR)</label>
-                <input
-                  type="number"
-                  className={styles.formInput}
-                  value={formData.unit_cost}
-                  onChange={(e) => setFormData({...formData, unit_cost: Number(e.target.value)})}
-                  min="0"
-                  step="0.01"
-                />
-              </div>
-
-              <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Reorder Point</label>
-                <input
-                  type="number"
-                  className={styles.formInput}
-                  value={formData.reorder_point}
-                  onChange={(e) => setFormData({...formData, reorder_point: Number(e.target.value)})}
-                  min="0"
-                />
-              </div>
-
-              <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Reorder Quantity</label>
-                <input
-                  type="number"
-                  className={styles.formInput}
-                  value={formData.reorder_quantity}
-                  onChange={(e) => setFormData({...formData, reorder_quantity: Number(e.target.value)})}
-                  min="0"
-                />
-              </div>
-
-              <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Safety Stock</label>
-                <input
-                  type="number"
-                  className={styles.formInput}
-                  value={formData.safety_stock}
-                  onChange={(e) => setFormData({...formData, safety_stock: Number(e.target.value)})}
-                  min="0"
-                />
-              </div>
-
-              <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Max Stock Level</label>
-                <input
-                  type="number"
-                  className={styles.formInput}
-                  value={formData.max_stock_level}
-                  onChange={(e) => setFormData({...formData, max_stock_level: Number(e.target.value)})}
-                  min="0"
-                />
-              </div>
-
-              <div className={`${styles.formGroup} ${styles.formGroupFull}`}>
-                <label className={styles.formLabel}>Bin Location</label>
-                <input
-                  type="text"
-                  className={styles.formInput}
-                  value={formData.bin_location}
-                  onChange={(e) => setFormData({...formData, bin_location: e.target.value})}
-                  placeholder="e.g., A-01-02"
-                />
-              </div>
-            </div>
-          </div>
-          <div className={styles.modalFooter}>
-            <button type="button" className={styles.secondaryBtn} onClick={onClose}>
-              Cancel
-            </button>
-            <button type="submit" className={styles.primaryBtn} disabled={submitting}>
-              {submitting ? 'Creating...' : 'Create Stock Record'}
-            </button>
-          </div>
-        </form>
-      </div>
+  const numberField = (
+    field: 'quantity_on_hand' | 'unit_cost' | 'reorder_point' | 'reorder_quantity' | 'safety_stock' | 'max_stock_level',
+    label: string,
+    step?: string
+  ) => (
+    <div className="ui-field">
+      <label className="ui-label" htmlFor={`${formId}-${field}`}>{label}</label>
+      <input
+        id={`${formId}-${field}`}
+        type="number"
+        className="ui-input"
+        value={formData[field]}
+        onChange={(e) => set(field, Number(e.target.value))}
+        min="0"
+        step={step}
+      />
     </div>
+  );
+
+  return (
+    <Modal
+      open
+      busy={submitting}
+      title="Add stock record"
+      description="Track one product in one warehouse."
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="ui-btn" onClick={onClose} disabled={submitting}>
+            Cancel
+          </button>
+          <button type="submit" form={formId} className="ui-btn ui-btn-primary" disabled={submitting}>
+            {submitting ? 'Saving' : 'Add stock record'}
+          </button>
+        </>
+      }
+    >
+      <form id={formId} onSubmit={handleSubmit} noValidate>
+        {error && (
+          <div className={`ui-alert ui-alert-danger ${styles.formAlert}`} role="alert">
+            <span className="material-symbols-outlined" aria-hidden="true">error</span>
+            <span>{error}</span>
+          </div>
+        )}
+        <div className={styles.formGrid}>
+          <div className={`ui-field ${styles.full}`}>
+            <label className="ui-label" htmlFor={`${formId}-product`}>Product</label>
+            <select
+              id={`${formId}-product`}
+              className="ui-select"
+              value={formData.product_id}
+              onChange={(e) => set('product_id', e.target.value)}
+              required
+              data-autofocus=""
+            >
+              <option value="">Select a product</option>
+              {products.map((p) => (
+                <option key={p.id} value={p.id}>{productLabel(p)}</option>
+              ))}
+            </select>
+          </div>
+          <div className="ui-field">
+            <label className="ui-label" htmlFor={`${formId}-warehouse`}>Warehouse</label>
+            <select
+              id={`${formId}-warehouse`}
+              className="ui-select"
+              value={formData.warehouse_id}
+              onChange={(e) => set('warehouse_id', Number(e.target.value))}
+              required
+            >
+              {warehouses.map((w) => (
+                <option key={w.id} value={w.id}>{w.name}</option>
+              ))}
+            </select>
+          </div>
+          <div className="ui-field">
+            <label className="ui-label" htmlFor={`${formId}-category`}>Category</label>
+            <select
+              id={`${formId}-category`}
+              className="ui-select"
+              value={formData.category_id}
+              onChange={(e) => set('category_id', e.target.value)}
+            >
+              <option value="">No category</option>
+              {categories.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+          </div>
+          <div className="ui-field">
+            <label className="ui-label" htmlFor={`${formId}-supplier`}>Supplier</label>
+            <select
+              id={`${formId}-supplier`}
+              className="ui-select"
+              value={formData.supplier_id}
+              onChange={(e) => set('supplier_id', e.target.value)}
+            >
+              <option value="">No supplier</option>
+              {suppliers.map((s) => (
+                <option key={s.id} value={s.id}>{s.name}</option>
+              ))}
+            </select>
+          </div>
+          {numberField('quantity_on_hand', 'Initial quantity')}
+          {numberField('unit_cost', 'Unit cost (QAR)', '0.01')}
+          {numberField('reorder_point', 'Reorder point')}
+          {numberField('reorder_quantity', 'Reorder quantity')}
+          {numberField('safety_stock', 'Safety stock')}
+          {numberField('max_stock_level', 'Max stock level')}
+          <div className={`ui-field ${styles.full}`}>
+            <label className="ui-label" htmlFor={`${formId}-bin`}>Bin location</label>
+            <input
+              id={`${formId}-bin`}
+              type="text"
+              className="ui-input"
+              value={formData.bin_location}
+              onChange={(e) => set('bin_location', e.target.value)}
+              placeholder="A-01-02"
+            />
+          </div>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
-// Movement Modal Component
+const MOVEMENT_TYPES = [
+  { value: 'stock_in', label: 'Stock in' },
+  { value: 'stock_out', label: 'Stock out' },
+  { value: 'adjustment', label: 'Adjustment' },
+  { value: 'transfer', label: 'Transfer' },
+  { value: 'return_in', label: 'Return in' },
+  { value: 'return_out', label: 'Return out' },
+  { value: 'damage', label: 'Damage' },
+  { value: 'loss', label: 'Loss' }
+];
+
 function MovementModal({
   stock,
   warehouses,
   suppliers,
   onClose,
-  onSuccess,
-  onError
+  onSaved
 }: {
   stock: InventoryStock;
   warehouses: Warehouse[];
   suppliers: Supplier[];
   onClose: () => void;
-  onSuccess: (msg: string) => void;
-  onError: (msg: string) => void;
+  onSaved: (message: string) => void;
 }) {
+  const formId = useId();
   const [formData, setFormData] = useState({
     movement_type: 'stock_in',
     quantity: 1,
@@ -610,32 +640,27 @@ function MovementModal({
     performed_by: ''
   });
   const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
 
-  const movementTypes = [
-    { value: 'stock_in', label: 'Stock In', icon: 'arrow_downward' },
-    { value: 'stock_out', label: 'Stock Out', icon: 'arrow_upward' },
-    { value: 'adjustment', label: 'Adjustment', icon: 'tune' },
-    { value: 'transfer', label: 'Transfer', icon: 'swap_horiz' },
-    { value: 'return_in', label: 'Return In', icon: 'keyboard_return' },
-    { value: 'return_out', label: 'Return Out', icon: 'undo' },
-    { value: 'damage', label: 'Damage', icon: 'broken_image' },
-    { value: 'loss', label: 'Loss', icon: 'error' }
-  ];
+  const set = <K extends keyof typeof formData>(field: K, value: (typeof formData)[K]) =>
+    setFormData((current) => ({ ...current, [field]: value }));
+
+  const name = stock.product?.product_name || stock.product?.filename || 'Product';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (formData.quantity <= 0) {
-      onError('Quantity must be greater than 0');
+      setError('Quantity must be greater than 0.');
       return;
     }
-
     if (formData.movement_type === 'transfer' && !formData.to_warehouse_id) {
-      onError('Please select destination warehouse for transfer');
+      setError('Choose the destination warehouse for a transfer.');
       return;
     }
 
+    setError('');
+    setSubmitting(true);
     try {
-      setSubmitting(true);
       await createMovement({
         movement_type: formData.movement_type,
         product_id: stock.product_id,
@@ -648,154 +673,154 @@ function MovementModal({
         notes: formData.notes || undefined,
         performed_by: formData.performed_by || undefined
       });
-      onSuccess('Stock movement recorded successfully');
+      onSaved('Stock movement recorded');
     } catch (err) {
-      onError(err instanceof Error ? err.message : 'Failed to record movement');
-    } finally {
+      setError(err instanceof Error && err.message ? err.message : 'The movement was not recorded. Try again.');
       setSubmitting(false);
     }
   };
 
   return (
-    <div className={styles.modal} onClick={onClose}>
-      <div className={styles.modalContent} onClick={e => e.stopPropagation()}>
-        <div className={styles.modalHeader}>
-          <h2 className={styles.modalTitle}>
-            <span className="material-symbols-outlined">swap_horiz</span>
-            Record Stock Movement
-          </h2>
-          <button className={styles.modalClose} onClick={onClose}>
-            <span className="material-symbols-outlined">close</span>
+    <Modal
+      open
+      busy={submitting}
+      title="Record stock movement"
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="ui-btn" onClick={onClose} disabled={submitting}>
+            Cancel
           </button>
+          <button type="submit" form={formId} className="ui-btn ui-btn-primary" disabled={submitting}>
+            {submitting ? 'Recording' : 'Record movement'}
+          </button>
+        </>
+      }
+    >
+      <div className={styles.movementProduct}>
+        <div className={styles.cellTitle}>{name}</div>
+        <div className={styles.cellSub}>
+          {numberFormat.format(stock.quantity_on_hand)} on hand
+          {stock.warehouse?.name ? ` in ${stock.warehouse.name}` : ''}
         </div>
-        <form onSubmit={handleSubmit}>
-          <div className={styles.modalBody}>
-            {/* Product Info */}
-            <div style={{ marginBottom: '1.5rem', padding: '1rem', background: '#0f172a', borderRadius: '0.5rem' }}>
-              <div style={{ fontWeight: 600, color: '#f8fafc' }}>
-                {stock.product?.product_name || stock.product?.filename || 'Product'}
-              </div>
-              <div style={{ fontSize: '0.8rem', color: '#94a3b8', marginTop: '0.25rem' }}>
-                Current Stock: {stock.quantity_on_hand} | Warehouse: {stock.warehouse?.name}
-              </div>
-            </div>
-
-            <div className={styles.formGrid}>
-              <div className={`${styles.formGroup} ${styles.formGroupFull}`}>
-                <label className={styles.formLabel}>Movement Type *</label>
-                <select
-                  className={styles.formSelect}
-                  value={formData.movement_type}
-                  onChange={(e) => setFormData({...formData, movement_type: e.target.value})}
-                  required
-                >
-                  {movementTypes.map(t => (
-                    <option key={t.value} value={t.value}>{t.label}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Quantity *</label>
-                <input
-                  type="number"
-                  className={styles.formInput}
-                  value={formData.quantity}
-                  onChange={(e) => setFormData({...formData, quantity: Number(e.target.value)})}
-                  min="1"
-                  required
-                />
-              </div>
-
-              <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Unit Cost (QAR)</label>
-                <input
-                  type="number"
-                  className={styles.formInput}
-                  value={formData.unit_cost}
-                  onChange={(e) => setFormData({...formData, unit_cost: Number(e.target.value)})}
-                  min="0"
-                  step="0.01"
-                />
-              </div>
-
-              {formData.movement_type === 'stock_in' && (
-                <div className={`${styles.formGroup} ${styles.formGroupFull}`}>
-                  <label className={styles.formLabel}>Supplier</label>
-                  <select
-                    className={styles.formSelect}
-                    value={formData.supplier_id}
-                    onChange={(e) => setFormData({...formData, supplier_id: e.target.value})}
-                  >
-                    <option value="">Select Supplier</option>
-                    {suppliers.map(s => (
-                      <option key={s.id} value={s.id}>{s.name}</option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              {formData.movement_type === 'transfer' && (
-                <div className={`${styles.formGroup} ${styles.formGroupFull}`}>
-                  <label className={styles.formLabel}>Transfer To Warehouse *</label>
-                  <select
-                    className={styles.formSelect}
-                    value={formData.to_warehouse_id}
-                    onChange={(e) => setFormData({...formData, to_warehouse_id: e.target.value})}
-                    required
-                  >
-                    <option value="">Select Destination</option>
-                    {warehouses.filter(w => w.id !== stock.warehouse_id).map(w => (
-                      <option key={w.id} value={w.id}>{w.name}</option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              <div className={`${styles.formGroup} ${styles.formGroupFull}`}>
-                <label className={styles.formLabel}>Reason</label>
-                <input
-                  type="text"
-                  className={styles.formInput}
-                  value={formData.reason}
-                  onChange={(e) => setFormData({...formData, reason: e.target.value})}
-                  placeholder="Brief reason for this movement"
-                />
-              </div>
-
-              <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Performed By</label>
-                <input
-                  type="text"
-                  className={styles.formInput}
-                  value={formData.performed_by}
-                  onChange={(e) => setFormData({...formData, performed_by: e.target.value})}
-                  placeholder="Name of person"
-                />
-              </div>
-
-              <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Notes</label>
-                <input
-                  type="text"
-                  className={styles.formInput}
-                  value={formData.notes}
-                  onChange={(e) => setFormData({...formData, notes: e.target.value})}
-                  placeholder="Additional notes"
-                />
-              </div>
-            </div>
-          </div>
-          <div className={styles.modalFooter}>
-            <button type="button" className={styles.secondaryBtn} onClick={onClose}>
-              Cancel
-            </button>
-            <button type="submit" className={styles.primaryBtn} disabled={submitting}>
-              {submitting ? 'Recording...' : 'Record Movement'}
-            </button>
-          </div>
-        </form>
       </div>
-    </div>
+      <form id={formId} onSubmit={handleSubmit} noValidate>
+        {error && (
+          <div className={`ui-alert ui-alert-danger ${styles.formAlert}`} role="alert">
+            <span className="material-symbols-outlined" aria-hidden="true">error</span>
+            <span>{error}</span>
+          </div>
+        )}
+        <div className={styles.formGrid}>
+          <div className={`ui-field ${styles.full}`}>
+            <label className="ui-label" htmlFor={`${formId}-type`}>Movement type</label>
+            <select
+              id={`${formId}-type`}
+              className="ui-select"
+              value={formData.movement_type}
+              onChange={(e) => set('movement_type', e.target.value)}
+              required
+              data-autofocus=""
+            >
+              {MOVEMENT_TYPES.map((t) => (
+                <option key={t.value} value={t.value}>{t.label}</option>
+              ))}
+            </select>
+          </div>
+          <div className="ui-field">
+            <label className="ui-label" htmlFor={`${formId}-qty`}>Quantity</label>
+            <input
+              id={`${formId}-qty`}
+              type="number"
+              className="ui-input"
+              value={formData.quantity}
+              onChange={(e) => set('quantity', Number(e.target.value))}
+              min="1"
+              required
+            />
+          </div>
+          <div className="ui-field">
+            <label className="ui-label" htmlFor={`${formId}-cost`}>Unit cost (QAR)</label>
+            <input
+              id={`${formId}-cost`}
+              type="number"
+              className="ui-input"
+              value={formData.unit_cost}
+              onChange={(e) => set('unit_cost', Number(e.target.value))}
+              min="0"
+              step="0.01"
+            />
+          </div>
+          {formData.movement_type === 'stock_in' && (
+            <div className={`ui-field ${styles.full}`}>
+              <label className="ui-label" htmlFor={`${formId}-supplier`}>Supplier</label>
+              <select
+                id={`${formId}-supplier`}
+                className="ui-select"
+                value={formData.supplier_id}
+                onChange={(e) => set('supplier_id', e.target.value)}
+              >
+                <option value="">No supplier</option>
+                {suppliers.map((s) => (
+                  <option key={s.id} value={s.id}>{s.name}</option>
+                ))}
+              </select>
+            </div>
+          )}
+          {formData.movement_type === 'transfer' && (
+            <div className={`ui-field ${styles.full}`}>
+              <label className="ui-label" htmlFor={`${formId}-dest`}>Transfer to warehouse</label>
+              <select
+                id={`${formId}-dest`}
+                className="ui-select"
+                value={formData.to_warehouse_id}
+                onChange={(e) => set('to_warehouse_id', e.target.value)}
+                required
+              >
+                <option value="">Select a destination</option>
+                {warehouses
+                  .filter((w) => w.id !== stock.warehouse_id)
+                  .map((w) => (
+                    <option key={w.id} value={w.id}>{w.name}</option>
+                  ))}
+              </select>
+            </div>
+          )}
+          <div className={`ui-field ${styles.full}`}>
+            <label className="ui-label" htmlFor={`${formId}-reason`}>Reason</label>
+            <input
+              id={`${formId}-reason`}
+              type="text"
+              className="ui-input"
+              value={formData.reason}
+              onChange={(e) => set('reason', e.target.value)}
+              placeholder="Brief reason for this movement"
+            />
+          </div>
+          <div className="ui-field">
+            <label className="ui-label" htmlFor={`${formId}-by`}>Performed by</label>
+            <input
+              id={`${formId}-by`}
+              type="text"
+              className="ui-input"
+              value={formData.performed_by}
+              onChange={(e) => set('performed_by', e.target.value)}
+              placeholder="Name of person"
+            />
+          </div>
+          <div className="ui-field">
+            <label className="ui-label" htmlFor={`${formId}-notes`}>Notes</label>
+            <input
+              id={`${formId}-notes`}
+              type="text"
+              className="ui-input"
+              value={formData.notes}
+              onChange={(e) => set('notes', e.target.value)}
+              placeholder="Additional notes"
+            />
+          </div>
+        </div>
+      </form>
+    </Modal>
   );
 }

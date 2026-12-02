@@ -1,3 +1,4 @@
+import Head from "next/head";
 import Image from "next/image";
 import { useRouter } from "next/router";
 import { FormEvent, useEffect, useState } from "react";
@@ -5,6 +6,11 @@ import { FormEvent, useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth";
 import styles from "@/styles/Login.module.css";
 
+const FEATURES = [
+  ["image_search", "Visual product matching", "Find catalog items from a photo."],
+  ["inventory_2", "Controlled stock operations", "Receive, issue and transfer with a full trail."],
+  ["admin_panel_settings", "Role-based access", "Each employee sees only what their role allows."],
+];
 
 export default function LoginPage() {
   const router = useRouter();
@@ -60,134 +66,130 @@ export default function LoginPage() {
   }
 
   return (
-    <main className={styles.page}>
-      <div className={styles.ambientGlow} aria-hidden="true" />
-      <section className={styles.brandPanel}>
-        <Image
-          src="/nabco.png"
-          alt="NABCO Furniture Centre"
-          width={180}
-          height={58}
-          priority
-        />
-        <div>
-          <span className={styles.eyebrow}>
-            <i />
-            Secure employee workspace
-          </span>
-          <h1>
-            <span className={styles.headingLine}>Visual intelligence,</span>
-            <em className={styles.headingLine}>built into inventory.</em>
-          </h1>
-          <p>
-            Search the NABCO catalog, manage warehouse stock, receive purchase
-            orders, and review operational reporting from one protected system.
-          </p>
-        </div>
-
-        <div className={styles.featureList}>
-          <span>
-            <span className="material-symbols-outlined">image_search</span>
-            Visual product matching
-          </span>
-          <span>
-            <span className="material-symbols-outlined">inventory_2</span>
-            Controlled stock operations
-          </span>
-          <span>
-            <span className="material-symbols-outlined">admin_panel_settings</span>
-            Role-based access
-          </span>
-        </div>
-      </section>
-
-      <section className={styles.loginPanel}>
-        <div className={styles.loginCard}>
-          <div className={styles.cardIcon}>
-            <span className="material-symbols-outlined">shield_person</span>
+    <>
+      <Head>
+        <title>Sign in | NABCO</title>
+      </Head>
+      <main className={styles.page}>
+        <section className={styles.brandPanel}>
+          <Image
+            src="/nabco.png"
+            alt="NABCO Furniture Centre"
+            width={160}
+            height={52}
+            priority
+            className={styles.logo}
+          />
+          <div className={styles.pitch}>
+            <p className={styles.eyebrow}>Employee workspace</p>
+            <p className={styles.headline}>
+              Search the catalog and run the warehouse from one place.
+            </p>
+            <ul className={styles.features}>
+              {FEATURES.map(([icon, title, text]) => (
+                <li key={title}>
+                  <span className={`material-symbols-outlined ${styles.featureIcon}`} aria-hidden="true">
+                    {icon}
+                  </span>
+                  <span>
+                    <strong>{title}</strong>
+                    <small>{text}</small>
+                  </span>
+                </li>
+              ))}
+            </ul>
           </div>
-          <span className={styles.cardKicker}>NABCO Inventory</span>
-          <h2>Welcome back</h2>
-          <p className={styles.cardDescription}>
-            Sign in with your employee account to continue.
-          </p>
+          <p className={styles.legal}>NABCO Furniture Centre internal system</p>
+        </section>
 
-          <form onSubmit={handleSubmit} className={styles.form}>
-            <label>
-              <span>Email address</span>
-              <div className={styles.inputShell}>
-                <span className="material-symbols-outlined">mail</span>
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
-                  placeholder="you@nabco.com"
-                  autoComplete="email"
-                  required
-                />
-              </div>
-            </label>
+        <section className={styles.formPanel}>
+          <div className={styles.formWrap}>
+            <h1 className={styles.title}>Sign in</h1>
+            <p className={styles.lead}>Use your employee account to continue.</p>
 
-            <label>
-              <span>Password</span>
-              <div className={styles.inputShell}>
-                <span className="material-symbols-outlined">lock</span>
-                <input
-                  type={showPassword ? "text" : "password"}
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  placeholder="Enter your password"
-                  autoComplete="current-password"
-                  minLength={8}
-                  required
-                />
-                <button
-                  type="button"
-                  className={styles.passwordToggle}
-                  onClick={() => setShowPassword((visible) => !visible)}
-                  aria-label={showPassword ? "Hide password" : "Show password"}
-                >
-                  <span className="material-symbols-outlined">
-                    {showPassword ? "visibility_off" : "visibility"}
-                  </span>
-                </button>
-              </div>
-            </label>
-
-            {error && (
-              <div className={styles.error} role="alert">
-                <span className="material-symbols-outlined">error</span>
-                {error}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              className={styles.submitButton}
-              disabled={submitting}
-            >
-              {submitting ? (
-                <>
-                  <span className={`${styles.spinner} material-symbols-outlined`}>
-                    progress_activity
-                  </span>
-                  Signing in
-                </>
-              ) : (
-                <>
-                  Sign in securely
-                  <span className="material-symbols-outlined">arrow_forward</span>
-                </>
+            <form onSubmit={handleSubmit} className={styles.form}>
+              {error && (
+                <div className="ui-alert ui-alert-danger" role="alert" id="login-error">
+                  <span className="material-symbols-outlined" aria-hidden="true">error</span>
+                  <span>{error}</span>
+                </div>
               )}
-            </button>
-          </form>
 
-          <div className={styles.securityNote}>
-            <span className="material-symbols-outlined">encrypted</span>
-            Your session is protected and automatically expires.
+              <div className="ui-field">
+                <label className="ui-label" htmlFor="login-email">Email address</label>
+                <div className="ui-input-wrap">
+                  <span className="material-symbols-outlined" aria-hidden="true">mail</span>
+                  <input
+                    id="login-email"
+                    className="ui-input"
+                    type="email"
+                    value={email}
+                    onChange={(event) => setEmail(event.target.value)}
+                    placeholder="you@nabco.com"
+                    autoComplete="username"
+                    aria-invalid={error ? true : undefined}
+                    aria-describedby={error ? "login-error" : undefined}
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="ui-field">
+                <label className="ui-label" htmlFor="login-password">Password</label>
+                <div className="ui-input-wrap">
+                  <span className="material-symbols-outlined" aria-hidden="true">lock</span>
+                  <input
+                    id="login-password"
+                    className={`ui-input ${styles.passwordInput}`}
+                    type={showPassword ? "text" : "password"}
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    placeholder="Enter your password"
+                    autoComplete="current-password"
+                    aria-invalid={error ? true : undefined}
+                    aria-describedby={error ? "login-error" : undefined}
+                    minLength={8}
+                    required
+                  />
+                  <button
+                    type="button"
+                    className={styles.toggle}
+                    onClick={() => setShowPassword((visible) => !visible)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    aria-pressed={showPassword}
+                  >
+                    <span className="material-symbols-outlined" aria-hidden="true">
+                      {showPassword ? "visibility_off" : "visibility"}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                className={`ui-btn ui-btn-primary ${styles.submit}`}
+                disabled={submitting}
+              >
+                {submitting ? (
+                  <>
+                    <span className={`material-symbols-outlined ${styles.spinner}`} aria-hidden="true">
+                      progress_activity
+                    </span>
+                    Signing in
+                  </>
+                ) : (
+                  "Sign in"
+                )}
+              </button>
+            </form>
+
+            <p className={styles.note}>
+              <span className="material-symbols-outlined" aria-hidden="true">lock_clock</span>
+              Sessions expire automatically. Contact an administrator if you can&apos;t sign in.
+            </p>
           </div>
-        </div>
-      </section>
-    </main>
+        </section>
+      </main>
+    </>
   );
 }

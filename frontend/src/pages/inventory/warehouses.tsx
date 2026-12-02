@@ -1,181 +1,215 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import Link from 'next/link';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import Head from 'next/head';
 import {
   listWarehouses,
   createWarehouse,
   updateWarehouse,
   Warehouse
 } from '@/lib/inventoryApi';
-import styles from '@/styles/Inventory.module.css';
 import InventoryLayout from '@/components/InventoryLayout';
+import Modal from '@/components/Modal';
+import Page from '@/components/Page';
+import styles from '@/styles/InventoryTables.module.css';
+
+type LoadResult = { key: number; warehouses: Warehouse[]; error: string };
 
 export default function WarehousesPage() {
-  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
-  const [showModal, setShowModal] = useState(false);
-  const [editingWarehouse, setEditingWarehouse] = useState<Warehouse | null>(null);
+  const [reload, setReload] = useState(0);
+  const [result, setResult] = useState<LoadResult | null>(null);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<Warehouse | null>(null);
+  const [toast, setToast] = useState('');
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEffect(() => {
-    loadWarehouses();
+  const showToast = useCallback((message: string) => {
+    setToast(message);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(''), 3800);
   }, []);
 
-  const loadWarehouses = async () => {
-    try {
-      setLoading(true);
-      const data = await listWarehouses();
-      setWarehouses(data.warehouses || []);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load warehouses');
-    } finally {
-      setLoading(false);
-    }
+  useEffect(() => {
+    let cancelled = false;
+    listWarehouses()
+      .then((data) => {
+        if (!cancelled) setResult({ key: reload, warehouses: data.warehouses || [], error: '' });
+      })
+      .catch((err) => {
+        console.error(err);
+        if (!cancelled) {
+          setResult({
+            key: reload,
+            warehouses: [],
+            error: err instanceof Error && err.message ? err.message : 'The warehouses did not load.'
+          });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [reload]);
+
+  useEffect(
+    () => () => {
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+    },
+    []
+  );
+
+  const loading = result === null || result.key !== reload;
+  const warehouses = result?.warehouses ?? [];
+  const loadError = !loading && result ? result.error : '';
+
+  const openCreate = () => {
+    setEditing(null);
+    setModalOpen(true);
   };
 
-  const handleEdit = (warehouse: Warehouse) => {
-    setEditingWarehouse(warehouse);
-    setShowModal(true);
+  const openEdit = (warehouse: Warehouse) => {
+    setEditing(warehouse);
+    setModalOpen(true);
   };
 
-  const handleCreate = () => {
-    setEditingWarehouse(null);
-    setShowModal(true);
+  const closeModal = () => {
+    setModalOpen(false);
+    setEditing(null);
   };
 
   return (
     <InventoryLayout>
-    <div className={styles.container}>
-      {/* Header */}
-      <div className={styles.pageHeader}>
-        <div>
-          <Link href="/inventory" className={styles.secondaryBtn} style={{ marginBottom: '0.5rem', display: 'inline-flex' }}>
-            <span className="material-symbols-outlined">arrow_back</span>
-            Back
-          </Link>
-          <h1 className={styles.pageTitle}>
-            <span className="material-symbols-outlined">warehouse</span>
-            Warehouses
-          </h1>
-        </div>
-        <div className={styles.pageActions}>
-          <button className={styles.primaryBtn} onClick={handleCreate}>
-            <span className="material-symbols-outlined">add</span>
-            Add Warehouse
+      <Head>
+        <title>Warehouses · NABCO Inventory</title>
+      </Head>
+      <Page
+        title="Warehouses"
+        description={
+          loading
+            ? 'Loading warehouses'
+            : `${warehouses.length} ${warehouses.length === 1 ? 'warehouse' : 'warehouses'}`
+        }
+        actions={
+          <button type="button" className="ui-btn ui-btn-primary" onClick={openCreate}>
+            <span className="material-symbols-outlined" aria-hidden="true">add</span>
+            Add warehouse
           </button>
-        </div>
-      </div>
+        }
+      >
+        {loadError && (
+          <div className={`ui-alert ui-alert-danger ${styles.alertRow}`} role="alert">
+            <span className="material-symbols-outlined" aria-hidden="true">error</span>
+            <span>{loadError} Check your connection and try again.</span>
+            <button type="button" className="ui-btn ui-btn-sm" onClick={() => setReload((n) => n + 1)}>
+              Try again
+            </button>
+          </div>
+        )}
 
-      {/* Messages */}
-      {success && (
-        <div className={styles.successMessage}>
-          <span className="material-symbols-outlined">check_circle</span>
-          {success}
-        </div>
-      )}
-      {error && (
-        <div className={styles.errorMessage}>
-          <span className="material-symbols-outlined">error</span>
-          {error}
-        </div>
-      )}
+        {loading && (
+          <ul className={styles.cards} aria-busy="true">
+            {Array.from({ length: 3 }).map((_, i) => (
+              <li key={i} className={styles.skelCard}>
+                <span className={`ui-skeleton ${styles.skelCell} ${styles.skelCellWide}`} />
+                <span className={`ui-skeleton ${styles.skelCell}`} />
+                <span className={`ui-skeleton ${styles.skelCell} ${styles.skelCellWide}`} />
+              </li>
+            ))}
+          </ul>
+        )}
 
-      {/* Warehouses Grid */}
-      {loading ? (
-        <div className={styles.loading}>
-          <span className="material-symbols-outlined">sync</span>
-          Loading warehouses...
-        </div>
-      ) : warehouses.length === 0 ? (
-        <div className={styles.emptyState} style={{ padding: '4rem', background: '#1e293b', borderRadius: '0.75rem' }}>
-          <span className="material-symbols-outlined">warehouse</span>
-          <p>No warehouses found</p>
-          <button className={styles.primaryBtn} onClick={handleCreate}>
-            Add Warehouse
-          </button>
-        </div>
-      ) : (
-        <div className={styles.statsGrid} style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))' }}>
-          {warehouses.map(warehouse => (
-            <div key={warehouse.id} className={styles.statCard} style={{ flexDirection: 'column', alignItems: 'stretch', padding: '1.5rem' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '1rem' }}>
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.25rem' }}>
-                    <span className="material-symbols-outlined" style={{ color: '#3b82f6' }}>warehouse</span>
-                    <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 600, color: '#f8fafc' }}>
-                      {warehouse.name}
-                    </h3>
-                    {warehouse.is_default && (
-                      <span className={styles.badge} style={{ background: '#10b981' }}>Default</span>
-                    )}
-                  </div>
-                  <span style={{ fontFamily: 'monospace', fontSize: '0.8rem', color: '#64748b' }}>
-                    {warehouse.code}
-                  </span>
-                </div>
-                <span className={`${styles.statusBadge} ${warehouse.is_active ? styles.statusSuccess : styles.statusDanger}`}>
-                  {warehouse.is_active ? 'Active' : 'Inactive'}
-                </span>
-              </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', fontSize: '0.875rem', color: '#94a3b8', flex: 1 }}>
-                {warehouse.address && (
-                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem' }}>
-                    <span className="material-symbols-outlined" style={{ fontSize: '1rem', flexShrink: 0 }}>location_on</span>
-                    <span>{warehouse.address}</span>
-                  </div>
-                )}
-                {(warehouse.city || warehouse.country) && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginLeft: '1.5rem' }}>
-                    {[warehouse.city, warehouse.country].filter(Boolean).join(', ')}
-                  </div>
-                )}
-                {warehouse.manager_name && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    <span className="material-symbols-outlined" style={{ fontSize: '1rem' }}>person</span>
-                    <span>{warehouse.manager_name}</span>
-                  </div>
-                )}
-                {warehouse.phone && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    <span className="material-symbols-outlined" style={{ fontSize: '1rem' }}>phone</span>
-                    <span>{warehouse.phone}</span>
-                  </div>
-                )}
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '1rem', paddingTop: '1rem', borderTop: '1px solid #334155' }}>
-                <button
-                  className={`${styles.iconBtn} ${styles.edit}`}
-                  onClick={() => handleEdit(warehouse)}
-                  title="Edit"
-                >
-                  <span className="material-symbols-outlined">edit</span>
-                </button>
-              </div>
+        {!loading && !loadError && warehouses.length === 0 && (
+          <div className={styles.emptyBox}>
+            <div className={`ui-empty ${styles.emptyInner}`}>
+              <span className="material-symbols-outlined ui-empty-icon" aria-hidden="true">warehouse</span>
+              <h2>No warehouses yet</h2>
+              <p>Add a warehouse before you record stock or raise purchase orders.</p>
+              <button type="button" className="ui-btn ui-btn-primary" onClick={openCreate}>
+                <span className="material-symbols-outlined" aria-hidden="true">add</span>
+                Add warehouse
+              </button>
             </div>
-          ))}
-        </div>
-      )}
+          </div>
+        )}
 
-      {/* Modal */}
-      {showModal && (
+        {!loading && warehouses.length > 0 && (
+          <ul className={styles.cards}>
+            {warehouses.map((warehouse) => (
+              <li key={warehouse.id} className={styles.card}>
+                <div className={styles.cardHead}>
+                  <div>
+                    <h2 className={styles.cardTitle}>{warehouse.name}</h2>
+                    <span className={`ui-mono ${styles.cardCode}`}>{warehouse.code}</span>
+                  </div>
+                  <div className={styles.badges}>
+                    {warehouse.is_default && <span className="ui-badge ui-badge-brand">Default</span>}
+                    <span className={`ui-badge ${warehouse.is_active ? 'ui-badge-success' : ''}`}>
+                      {warehouse.is_active ? 'Active' : 'Inactive'}
+                    </span>
+                  </div>
+                </div>
+
+                <ul className={styles.facts}>
+                  {(warehouse.address || warehouse.city || warehouse.country) && (
+                    <li>
+                      <span className="material-symbols-outlined" aria-hidden="true">location_on</span>
+                      <span>
+                        {[warehouse.address, [warehouse.city, warehouse.country].filter(Boolean).join(', ')]
+                          .filter(Boolean)
+                          .join(', ')}
+                      </span>
+                    </li>
+                  )}
+                  {warehouse.manager_name && (
+                    <li>
+                      <span className="material-symbols-outlined" aria-hidden="true">person</span>
+                      <span>{warehouse.manager_name}</span>
+                    </li>
+                  )}
+                  {warehouse.phone && (
+                    <li>
+                      <span className="material-symbols-outlined" aria-hidden="true">call</span>
+                      <span>{warehouse.phone}</span>
+                    </li>
+                  )}
+                </ul>
+
+                <div className={styles.cardFoot}>
+                  <button
+                    type="button"
+                    className="ui-btn ui-btn-sm"
+                    aria-label={`Edit ${warehouse.name}`}
+                    onClick={() => openEdit(warehouse)}
+                  >
+                    <span className="material-symbols-outlined" aria-hidden="true">edit</span>
+                    Edit
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Page>
+
+      {modalOpen && (
         <WarehouseModal
-          warehouse={editingWarehouse}
-          onClose={() => { setShowModal(false); setEditingWarehouse(null); }}
-          onSuccess={(msg) => {
-            setSuccess(msg);
-            setShowModal(false);
-            setEditingWarehouse(null);
-            loadWarehouses();
-            setTimeout(() => setSuccess(''), 3000);
+          warehouse={editing}
+          onClose={closeModal}
+          onSaved={(message) => {
+            closeModal();
+            showToast(message);
+            setReload((n) => n + 1);
           }}
-          onError={(msg) => setError(msg)}
         />
       )}
-    </div>
+
+      <div className={styles.toastRegion} role="status" aria-live="polite">
+        {toast && (
+          <div className={styles.toast}>
+            <span className="material-symbols-outlined" aria-hidden="true">check_circle</span>
+            {toast}
+          </div>
+        )}
+      </div>
     </InventoryLayout>
   );
 }
@@ -183,14 +217,13 @@ export default function WarehousesPage() {
 function WarehouseModal({
   warehouse,
   onClose,
-  onSuccess,
-  onError
+  onSaved
 }: {
   warehouse: Warehouse | null;
   onClose: () => void;
-  onSuccess: (msg: string) => void;
-  onError: (msg: string) => void;
+  onSaved: (message: string) => void;
 }) {
+  const formId = useId();
   const [formData, setFormData] = useState({
     code: warehouse?.code || '',
     name: warehouse?.name || '',
@@ -203,144 +236,157 @@ function WarehouseModal({
     is_active: warehouse?.is_active ?? true
   });
   const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  const set = <K extends keyof typeof formData>(field: K, value: (typeof formData)[K]) =>
+    setFormData((current) => ({ ...current, [field]: value }));
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.code || !formData.name) {
-      onError('Code and Name are required');
+    if (!formData.code.trim() || !formData.name.trim()) {
+      setError('Enter a code and a name.');
       return;
     }
 
+    setError('');
+    setSubmitting(true);
     try {
-      setSubmitting(true);
       if (warehouse) {
         await updateWarehouse(warehouse.id, formData);
-        onSuccess('Warehouse updated successfully');
+        onSaved(`${formData.name} updated`);
       } else {
         await createWarehouse(formData);
-        onSuccess('Warehouse created successfully');
+        onSaved(`${formData.name} added`);
       }
     } catch (err) {
-      onError(err instanceof Error ? err.message : 'Operation failed');
-    } finally {
+      setError(err instanceof Error && err.message ? err.message : 'The warehouse was not saved. Try again.');
       setSubmitting(false);
     }
   };
 
   return (
-    <div className={styles.modal} onClick={onClose}>
-      <div className={styles.modalContent} onClick={e => e.stopPropagation()}>
-        <div className={styles.modalHeader}>
-          <h2 className={styles.modalTitle}>
-            <span className="material-symbols-outlined">warehouse</span>
-            {warehouse ? 'Edit Warehouse' : 'Add Warehouse'}
-          </h2>
-          <button className={styles.modalClose} onClick={onClose}>
-            <span className="material-symbols-outlined">close</span>
+    <Modal
+      open
+      busy={submitting}
+      title={warehouse ? 'Edit warehouse' : 'Add warehouse'}
+      description={warehouse ? warehouse.name : 'A location where you hold stock.'}
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="ui-btn" onClick={onClose} disabled={submitting}>
+            Cancel
           </button>
+          <button type="submit" form={formId} className="ui-btn ui-btn-primary" disabled={submitting}>
+            {submitting ? 'Saving' : warehouse ? 'Save changes' : 'Add warehouse'}
+          </button>
+        </>
+      }
+    >
+      <form id={formId} onSubmit={handleSubmit} noValidate>
+        {error && (
+          <div className={`ui-alert ui-alert-danger ${styles.formAlert}`} role="alert">
+            <span className="material-symbols-outlined" aria-hidden="true">error</span>
+            <span>{error}</span>
+          </div>
+        )}
+        <div className={styles.formGrid}>
+          <div className="ui-field">
+            <label className="ui-label" htmlFor={`${formId}-code`}>Code</label>
+            <input
+              id={`${formId}-code`}
+              type="text"
+              className="ui-input"
+              value={formData.code}
+              onChange={(e) => set('code', e.target.value)}
+              placeholder="WH001"
+              required
+              disabled={!!warehouse}
+              data-autofocus=""
+            />
+          </div>
+          <div className="ui-field">
+            <label className="ui-label" htmlFor={`${formId}-name`}>Name</label>
+            <input
+              id={`${formId}-name`}
+              type="text"
+              className="ui-input"
+              value={formData.name}
+              onChange={(e) => set('name', e.target.value)}
+              required
+            />
+          </div>
+          <div className={`ui-field ${styles.full}`}>
+            <label className="ui-label" htmlFor={`${formId}-address`}>Address</label>
+            <input
+              id={`${formId}-address`}
+              type="text"
+              className="ui-input"
+              value={formData.address}
+              onChange={(e) => set('address', e.target.value)}
+            />
+          </div>
+          <div className="ui-field">
+            <label className="ui-label" htmlFor={`${formId}-city`}>City</label>
+            <input
+              id={`${formId}-city`}
+              type="text"
+              className="ui-input"
+              value={formData.city}
+              onChange={(e) => set('city', e.target.value)}
+            />
+          </div>
+          <div className="ui-field">
+            <label className="ui-label" htmlFor={`${formId}-country`}>Country</label>
+            <input
+              id={`${formId}-country`}
+              type="text"
+              className="ui-input"
+              value={formData.country}
+              onChange={(e) => set('country', e.target.value)}
+            />
+          </div>
+          <div className="ui-field">
+            <label className="ui-label" htmlFor={`${formId}-manager`}>Manager name</label>
+            <input
+              id={`${formId}-manager`}
+              type="text"
+              className="ui-input"
+              value={formData.manager_name}
+              onChange={(e) => set('manager_name', e.target.value)}
+            />
+          </div>
+          <div className="ui-field">
+            <label className="ui-label" htmlFor={`${formId}-phone`}>Phone</label>
+            <input
+              id={`${formId}-phone`}
+              type="text"
+              className="ui-input"
+              value={formData.phone}
+              onChange={(e) => set('phone', e.target.value)}
+            />
+          </div>
+          <label className={styles.checkRow}>
+            <input
+              type="checkbox"
+              className="ui-check"
+              checked={formData.is_default}
+              onChange={(e) => set('is_default', e.target.checked)}
+            />
+            Default warehouse
+          </label>
+          {warehouse && (
+            <label className={styles.checkRow}>
+              <input
+                type="checkbox"
+                className="ui-check"
+                checked={formData.is_active}
+                onChange={(e) => set('is_active', e.target.checked)}
+              />
+              Active warehouse
+            </label>
+          )}
         </div>
-        <form onSubmit={handleSubmit}>
-          <div className={styles.modalBody}>
-            <div className={styles.formGrid}>
-              <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Code *</label>
-                <input
-                  type="text"
-                  className={styles.formInput}
-                  value={formData.code}
-                  onChange={(e) => setFormData({...formData, code: e.target.value})}
-                  placeholder="e.g., WH001"
-                  required
-                  disabled={!!warehouse}
-                />
-              </div>
-              <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Name *</label>
-                <input
-                  type="text"
-                  className={styles.formInput}
-                  value={formData.name}
-                  onChange={(e) => setFormData({...formData, name: e.target.value})}
-                  required
-                />
-              </div>
-              <div className={`${styles.formGroup} ${styles.formGroupFull}`}>
-                <label className={styles.formLabel}>Address</label>
-                <input
-                  type="text"
-                  className={styles.formInput}
-                  value={formData.address}
-                  onChange={(e) => setFormData({...formData, address: e.target.value})}
-                />
-              </div>
-              <div className={styles.formGroup}>
-                <label className={styles.formLabel}>City</label>
-                <input
-                  type="text"
-                  className={styles.formInput}
-                  value={formData.city}
-                  onChange={(e) => setFormData({...formData, city: e.target.value})}
-                />
-              </div>
-              <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Country</label>
-                <input
-                  type="text"
-                  className={styles.formInput}
-                  value={formData.country}
-                  onChange={(e) => setFormData({...formData, country: e.target.value})}
-                />
-              </div>
-              <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Manager Name</label>
-                <input
-                  type="text"
-                  className={styles.formInput}
-                  value={formData.manager_name}
-                  onChange={(e) => setFormData({...formData, manager_name: e.target.value})}
-                />
-              </div>
-              <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Phone</label>
-                <input
-                  type="text"
-                  className={styles.formInput}
-                  value={formData.phone}
-                  onChange={(e) => setFormData({...formData, phone: e.target.value})}
-                />
-              </div>
-              <div className={styles.filterCheckbox}>
-                <input
-                  type="checkbox"
-                  id="isDefault"
-                  checked={formData.is_default}
-                  onChange={(e) => setFormData({...formData, is_default: e.target.checked})}
-                />
-                <label htmlFor="isDefault">Default Warehouse</label>
-              </div>
-              {warehouse && (
-                <div className={styles.filterCheckbox}>
-                  <input
-                    type="checkbox"
-                    id="isActive"
-                    checked={formData.is_active}
-                    onChange={(e) => setFormData({...formData, is_active: e.target.checked})}
-                  />
-                  <label htmlFor="isActive">Active</label>
-                </div>
-              )}
-            </div>
-          </div>
-          <div className={styles.modalFooter}>
-            <button type="button" className={styles.secondaryBtn} onClick={onClose}>
-              Cancel
-            </button>
-            <button type="submit" className={styles.primaryBtn} disabled={submitting}>
-              {submitting ? 'Saving...' : (warehouse ? 'Update' : 'Create')}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+      </form>
+    </Modal>
   );
 }
